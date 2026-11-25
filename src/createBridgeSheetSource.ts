@@ -1,7 +1,5 @@
 import { createCharacterSheetConnection } from './connectCharacterSheet';
 import type { CharacterSheetConnection, CharacterSheetFrame } from './connectCharacterSheet';
-import { createRoomCharacterConnection } from './roomCharacterConnection';
-import type { RoomCharacterConnection } from './roomCharacterConnection';
 import type {
     DiceRollPayload, MessageHost, SheetEvent, SheetSource,
 } from './types';
@@ -23,16 +21,10 @@ export interface BridgeSheetSourceOptions {
     targetOrigin?: string;
     /** Opt in to Character API for an exact sheet origin. Requires the actual iframe. */
     characterApi?: { sheetOrigin: string };
-    /** Opt in to master commands through the authenticated group frame. */
-    roomCharacters?: { sheetOrigin: string };
 }
 
 export interface CharacterBridgeSheetSourceOptions extends BridgeSheetSourceOptions {
     characterApi: { sheetOrigin: string };
-}
-
-export interface RoomCharacterBridgeSheetSourceOptions extends BridgeSheetSourceOptions {
-    roomCharacters: { sheetOrigin: string };
 }
 
 /**
@@ -52,8 +44,6 @@ const STATE_EVENT_TYPES: ReadonlySet<SheetEvent['type']> = new Set(['lss:manifes
 export interface BridgeSheetSource extends SheetSource {
     /** Available when the source was created with `characterApi`. */
     readonly character?: CharacterSheetConnection;
-    /** Available when the source was created with `roomCharacters`. */
-    readonly roomCharacters?: RoomCharacterConnection;
     /**
      * Subscribe to every event coming from the sheet. Returns an unsubscribe fn.
      *
@@ -90,27 +80,17 @@ function requireLoadAwareFrame(frame: SheetFrameRef & Partial<CharacterSheetFram
  * iframe navigating or reloading (e.g. Gatsby dev's full-reload on navigation).
  */
 export function createBridgeSheetSource(
-    options: CharacterBridgeSheetSourceOptions & RoomCharacterBridgeSheetSourceOptions,
-): BridgeSheetSource & { readonly character: CharacterSheetConnection; readonly roomCharacters: RoomCharacterConnection };
-export function createBridgeSheetSource(
-    options: RoomCharacterBridgeSheetSourceOptions,
-): BridgeSheetSource & { readonly roomCharacters: RoomCharacterConnection };
-export function createBridgeSheetSource(
     options: CharacterBridgeSheetSourceOptions,
 ): BridgeSheetSource & { readonly character: CharacterSheetConnection };
 export function createBridgeSheetSource(options: BridgeSheetSourceOptions): BridgeSheetSource;
 export function createBridgeSheetSource(options: BridgeSheetSourceOptions): BridgeSheetSource {
     const host = (options.host ?? (typeof window !== 'undefined' ? window as unknown as MessageHost : undefined));
     const targetOrigin = options.targetOrigin ?? '*';
-    const { iframe, allowedOrigins, characterApi, roomCharacters } = options;
+    const { iframe, allowedOrigins, characterApi } = options;
     const character = characterApi
         ? createCharacterSheetConnection({
             iframe: requireLoadAwareFrame(iframe), sheetOrigin: characterApi.sheetOrigin, host,
         }, false)
-        : undefined;
-
-    const room = roomCharacters
-        ? createRoomCharacterConnection(requireLoadAwareFrame(iframe), roomCharacters.sheetOrigin)
         : undefined;
 
     const handlers = new Set<(event: SheetEvent) => void>();
@@ -127,10 +107,6 @@ export function createBridgeSheetSource(options: BridgeSheetSourceOptions): Brid
         }
         if (typeof sheetEvent.type === 'string' && sheetEvent.type.startsWith('lss:character-')) {
             character?.receive(event);
-            return;
-        }
-        if (typeof sheetEvent.type === 'string' && sheetEvent.type.startsWith('lss:room-character-')) {
-            room?.receive(event);
             return;
         }
         // Legacy events honor their configured origins. The command connections check exact origins.
@@ -155,7 +131,6 @@ export function createBridgeSheetSource(options: BridgeSheetSourceOptions): Brid
 
     return {
         ...(character ? { character: character.connection } : {}),
-        ...(room ? { roomCharacters: room.connection } : {}),
         onRoll(handler: (roll: DiceRollPayload) => void): () => void {
             // No replay reaches this one: rolls are never stored as state.
             return subscribe((event: SheetEvent): void => {
@@ -176,7 +151,6 @@ export function createBridgeSheetSource(options: BridgeSheetSourceOptions): Brid
         },
         dispose(): void {
             character?.connection.dispose();
-            room?.dispose();
             handlers.clear();
             lastStateEvents.clear();
             if (host) {

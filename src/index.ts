@@ -7,7 +7,7 @@ export { createSheetClient } from './createSheetClient';
 export { wrapEnvelope as packSheetEvent } from './postMessageProtocol';
 export { createBridgeSheetSource } from './createBridgeSheetSource';
 export type {
-    BridgeSheetSource, BridgeSheetSourceOptions, CharacterBridgeSheetSourceOptions, RoomCharacterBridgeSheetSourceOptions, SheetFrameRef,
+    BridgeSheetSource, BridgeSheetSourceOptions, CharacterBridgeSheetSourceOptions, SheetFrameRef,
 } from './createBridgeSheetSource';
 export { formatRollMessage, rollVariant } from './formatRoll';
 export type { NotifyVariant } from './formatRoll';
@@ -24,6 +24,3 @@ export type {
     CharacterConnectionStatus, CharacterSheetConnection, CharacterSheetFrame, CharacterSheetOptions,
 } from './connectCharacterSheet';
 export { connectCharacterSheet } from './connectCharacterSheet';
-export type { RoomCharacterCommand, RoomCharacterMessage, RoomCharacterResult } from './roomCharacterProtocol';
-export { packRoomCharacterMessage, parseRoomCharacterMessage } from './roomCharacterProtocol';
-export type { RoomCharacterConnection } from './roomCharacterConnection';
