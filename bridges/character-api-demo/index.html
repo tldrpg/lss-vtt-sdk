@@ -26,6 +26,7 @@
                     <p id="group-status" role="status" data-testid="group-status">Группа не выбрана.</p>
                     <p id="master-room-status" role="status" data-testid="master-room-status" hidden>Выберите группу мастера.</p>
                     <div class="toolbar-actions">
+                        <button type="button" id="master-connect" hidden>Подключить стол</button>
                         <button type="button" id="pick-group" aria-controls="group-picker" aria-expanded="false">Выбрать группу</button>
                         <button type="button" id="close">Закрыть лист</button>
                         <button type="button" id="open" hidden>Открыть лист</button>
@@ -40,7 +41,10 @@
                     <div id="group-frame-host"></div>
                 </section>
                 <div id="frame-host" class="frame-host"></div>
-                <div id="master-frame-host" class="frame-host" hidden></div>
+                <section id="master-frame-host" hidden>
+                    <h2>Снимок персонажа</h2>
+                    <pre id="master-snapshot">Снимок ещё не получен.</pre>
+                </section>
             </section>
             <aside id="player-panel" class="panel" aria-label="Панель интеграции">
                 <section id="token-area" aria-label="Токен" hidden>
@@ -129,14 +133,19 @@
             </aside>
             <aside id="master-panel" class="panel" aria-label="Панель мастера" hidden>
                 <section aria-labelledby="master-actions-title">
-                    <h2 id="master-actions-title">Урон по токену</h2>
+                    <h2 id="master-actions-title">Действие персонажа</h2>
                     <form id="master-actions" class="master-actions">
                         <label for="master-target">Персонаж группы</label>
                         <select id="master-target" disabled></select>
-                        <label for="master-amount">Урон</label>
-                        <input id="master-amount" type="number" min="1" step="1" value="8" inputmode="numeric">
+                        <label for="master-kind">Действие</label>
+                        <select id="master-kind" disabled></select>
+                        <label for="master-items" id="master-items-label" hidden>Запись из листа</label>
+                        <select id="master-items" hidden></select>
+                        <label for="master-action-json">Параметры (JSON)</label>
+                        <textarea id="master-action-json" rows="7" spellcheck="false"></textarea>
                         <div class="action-row">
-                            <button type="submit" id="master-damage" disabled>Нанести урон</button>
+                            <button type="submit" id="master-execute" disabled>Выполнить действие</button>
+                            <button type="button" id="master-check" disabled>Проверить статус</button>
                             <button type="button" id="master-repeat" disabled>Повторить тот же ID</button>
                         </div>
                     </form>

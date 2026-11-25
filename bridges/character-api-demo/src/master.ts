@@ -1,200 +1,316 @@
-import {
-    createBridgeSheetSource,
-    type BridgeSheetSource,
-    type RoomCharacterCommand,
-    type RoomCharacterResult,
-} from '@longstoryshort/vtt-sdk';
+import { createActionEditor, type Action, type Snapshot } from './action-editor';
 import { byId } from './elements';
+import { createLiveSelection } from './live-selection';
+import { createRoomCommands, withinReceiptWindow, type CommandIdentity } from './room-commands';
+import { authorize, awaitingReceipt, exchange, HttpError, mergeReceipt, roomRequest, watchRoomEvents, type Access, type Receipt } from './room-client';
 
 type Member = { characterId: string; name: string };
-type Entry = { command: RoomCharacterCommand; name: string; attempts: number; results: RoomCharacterResult[] };
-
-const phaseLabels = {
-    queued: 'Ожидает открытого листа',
-    claimed: 'Лист принял команду',
-    applied: 'Урон применён в листе',
-    saved: 'Урон сохранён сервером',
-    rejected: 'Команда отклонена',
-    unknown: 'Исход неизвестен',
-} satisfies Record<RoomCharacterResult['phase'], string>;
-
-const errorLabels: Record<string, string> = {
-    forbidden: 'Команда недоступна этому аккаунту',
-    unavailable: 'Лист не принял команду',
-    timeout: 'Истекло ожидание ответа',
-    disconnected: 'Связь с группой потеряна',
-    request_id_reused: 'Этот ID уже относится к другой команде',
+type Character = {
+    characterId: string; actions: string[]; actionSchema: string; freshness: string;
+    snapshot: Snapshot | null;
+};
+type Schema = { definitions: Record<string, { examples?: Action[] }> };
+type Entry = CommandIdentity & {
+    action?: Action; attempts: number; automaticUntil: number; receipt?: Receipt; error?: string; submissionRejected?: boolean;
 };
 
-export function createMasterDemo(getGroupUrl: () => URL, createFrame: (title: string) => HTMLIFrameElement) {
-    const frameHost = byId('master-frame-host');
+const statusRecoveryMs = 120_000;
+const characterPath = (id: string) => '/characters/' + encodeURIComponent(id);
+
+export function createMasterDemo(sheetOrigin: string) {
+    const local = new URL(sheetOrigin).hostname === 'localhost';
+    const apiOrigin = new URL(import.meta.env.VITE_API_URL || (local ? 'http://localhost:3000' : 'https://api.longstoryshort.app')).origin;
+    const connect = byId<HTMLButtonElement>('master-connect');
     const status = byId('master-room-status');
-    const form = byId<HTMLFormElement>('master-actions');
     const target = byId<HTMLSelectElement>('master-target');
-    const amount = byId<HTMLInputElement>('master-amount');
-    const damage = byId<HTMLButtonElement>('master-damage');
+    const kind = byId<HTMLSelectElement>('master-kind');
+    const items = byId<HTMLSelectElement>('master-items');
+    const itemLabel = byId('master-items-label');
+    const editor = byId<HTMLTextAreaElement>('master-action-json');
+    const execute = byId<HTMLButtonElement>('master-execute');
     const repeat = byId<HTMLButtonElement>('master-repeat');
+    const check = byId<HTMLButtonElement>('master-check');
     const journal = byId('master-command-log');
+    const output = byId('master-snapshot');
+    const schemas = new Map<string, Schema>();
     const entries = new Map<string, Entry>();
-    let bridge: BridgeSheetSource | undefined;
-    let frameLoaded = false;
-    let groupId: string | undefined;
-    let groupName: string | undefined;
-    let members: Member[] | undefined;
-    let latestCommand: RoomCharacterCommand | undefined;
+    const roomCommands = createRoomCommands(apiOrigin, sessionStorage);
+    const characters = new Map<string, Character>();
+    const checking = new Set<Entry>();
+    let access: Access | undefined;
+    let session: AbortController | undefined;
+    let reconnect: number | undefined;
+    let retryControls: number | undefined;
+    let retryAllowedAt = 0;
+    let roster: Member[] = [];
+    let latest: Entry | undefined;
+    const memberSelection = createLiveSelection();
+    const actionSelection = createLiveSelection();
+    const draft = createActionEditor(editor, items, itemLabel);
+    let consecutiveErrors = 0;
+    let requestedRoom = new URLSearchParams(location.search).get('roomId') ?? roomCommands.recentRoom() ?? null;
 
-    function renderControls() {
-        const value = amount.valueAsNumber;
-        target.disabled = !members?.length;
-        damage.disabled = !(
-            frameLoaded && bridge?.roomCharacters && groupId && members?.some(member => member.characterId === target.value)
-            && Number.isSafeInteger(value) && value > 0
-        );
-        repeat.disabled = !(
-            frameLoaded && bridge?.roomCharacters && latestCommand?.roomId === groupId
-            && members?.some(member => member.characterId === latestCommand?.characterId)
-        );
+    function controls() {
+        const character = characters.get(target.value);
+        const waitingForQuota = Date.now() < retryAllowedAt;
+        execute.disabled = !session || waitingForQuota || !character?.actions.includes(kind.value) || !editor.value || !draft.hasTarget();
+        check.disabled = !session || !access || !latest || !roster.some(member => member.characterId === latest?.characterId);
+        repeat.disabled = check.disabled || waitingForQuota || !latest?.action || !withinReceiptWindow(latest);
     }
 
-    function renderMembers() {
-        const selected = target.value;
-        target.replaceChildren(...(members?.map(({ name, characterId }) => new Option(name, characterId)) ?? []));
-        if (members?.some(member => member.characterId === selected)) target.value = selected;
-        status.textContent = members
-            ? (members.length ? `Группа «${groupName ?? groupId}» подключена.` : 'В группе пока нет персонажей.')
-            : (bridge ? 'Ожидаем входа мастера и состава группы.' : 'Выберите группу мастера.');
-        renderControls();
+    function refreshRetryControls() {
+        clearTimeout(retryControls);
+        const wait = retryAllowedAt - Date.now();
+        if (wait > 0) retryControls = window.setTimeout(refreshRetryControls, Math.min(wait, 2_147_483_647));
+        controls();
     }
 
-    function renderJournal() {
-        const rows = Array.from(entries.values(), entry => {
-            const row = document.createElement('li');
-            row.dataset.requestId = entry.command.requestId;
-            const heading = document.createElement('div');
-            heading.className = 'command-head';
-            const label = document.createElement('strong');
-            label.textContent = `${entry.name}: урон ${entry.command.action.amount}`;
-            const attempts = document.createElement('span');
-            attempts.textContent = `Отправок ${entry.attempts}`;
-            heading.append(label, attempts);
-            const id = document.createElement('code');
-            id.className = 'request-id';
-            id.textContent = entry.command.requestId;
-            const phases = document.createElement('div');
-            phases.className = 'command-phases';
-            if (!entry.results.length) phases.textContent = 'Отправляем команду';
-            for (const result of entry.results) {
-                const phase = document.createElement('span');
-                phase.dataset.phase = result.phase;
-                const detail = result.code ? errorLabels[result.code] ?? result.code : undefined;
-                phase.textContent = [phaseLabels[result.phase], detail].filter(Boolean).join(' · ');
-                phases.append(phase);
-            }
-            row.append(heading, id, phases);
-            return row;
-        });
-        journal.replaceChildren(...rows);
-        renderControls();
+    function renderCharacter() {
+        const character = characters.get(target.value);
+        output.textContent = character ? JSON.stringify(character, null, 2) : 'Снимок ещё не получен.';
+        actionSelection.render(kind, (character?.actions ?? []).map(id => new Option(id, id)), 'Выберите действие');
+        const example = character && schemas.get(character.actionSchema)?.definitions[kind.value]?.examples?.[0];
+        draft.show(target.value, kind.value, example, character?.snapshot);
+        controls();
     }
 
-    function recordResult(result: RoomCharacterResult, roomId: string) {
-        const entry = entries.get(result.requestId);
-        if (!entry || entry.command.roomId !== roomId || entry.command.characterId !== result.characterId) return;
-        const signature = JSON.stringify(result);
-        if (entry.results.some(previous => JSON.stringify(previous) === signature)) return;
-        entry.results.push(result);
-        renderJournal();
-    }
-
-    function send(command: RoomCharacterCommand) {
-        const client = bridge?.roomCharacters;
-        const member = members?.find(candidate => candidate.characterId === command.characterId);
-        if (!client || !member || command.roomId !== groupId) return;
-        let entry = entries.get(command.requestId);
-        if (!entry) {
-            entry = { command, name: member.name, attempts: 0, results: [] };
-            entries.set(command.requestId, entry);
+    function renderRoster(members: Member[]) {
+        roster = members;
+        memberSelection.render(target, members.map(member => new Option(member.name, member.characterId)), 'Выберите персонажа');
+        for (const id of characters.keys()) {
+            if (!members.some(member => member.characterId === id)) characters.delete(id);
         }
-        entry.attempts++;
-        latestCommand = command;
-        renderJournal();
-        void client.send(command).then(result => recordResult(result, command.roomId)).catch(() => {
-            recordResult({
-                phase: 'unknown',
-                code: 'disconnected',
-                characterId: command.characterId,
-                requestId: command.requestId,
-            }, command.roomId);
-        });
+        renderCharacter();
     }
 
-    function closeGroup() {
-        bridge?.dispose();
-        bridge = undefined;
-        frameLoaded = false;
-        groupId = undefined;
-        groupName = undefined;
-        members = undefined;
-        frameHost.replaceChildren();
-        renderMembers();
+    function renderLog() {
+        journal.replaceChildren(...Array.from(entries.values(), entry => {
+            const row = document.createElement('li');
+            row.dataset.requestId = entry.requestId;
+            const name = document.createElement('strong');
+            name.textContent = entry.action ? entry.action.type + ' · Отправок ' + entry.attempts : 'Команда из прошлой сессии';
+            const id = document.createElement('code');
+            id.textContent = entry.requestId;
+            const result = document.createElement('pre');
+            result.dataset.phase = entry.receipt?.phase ?? '';
+            const chronicle = entry.receipt?.chronicle === 'pending' ? 'Лист сохранён. Хроника ещё подтверждает запись.'
+                : entry.receipt?.chronicle === 'unknown' ? 'Лист сохранён. Запись в Хронике не подтверждена.' : '';
+            result.textContent = [entry.receipt && JSON.stringify(entry.receipt, null, 2), chronicle, entry.error].filter(Boolean).join('\n')
+                || (entry.action ? 'Отправляем команду' : 'Проверяем прежний ID без повторной отправки');
+            row.append(name, id, result);
+            return row;
+        }));
+        controls();
     }
 
-    function openGroup(code: string) {
-        closeGroup();
-        const url = getGroupUrl();
-        url.searchParams.set('code', code);
-        url.searchParams.set('roomCommands', '1');
-        const iframe = createFrame('Группа мастера');
-        bridge = createBridgeSheetSource({
-            iframe,
-            allowedOrigins: [url.origin],
-            targetOrigin: url.origin,
-            roomCharacters: { sheetOrigin: url.origin },
-        });
-        bridge.roomCharacters?.onResult(recordResult);
-        bridge.onEvent(event => {
-            if (event.type === 'lss:group-selected' && event.payload?.code === code
-                && typeof event.payload.groupId === 'string' && event.payload.groupId) {
-                groupName = event.payload.name;
-                if (!groupId) groupId = event.payload.groupId;
-                bridge?.send({ type: 'lss:group-members-request', payload: { groupId: event.payload.groupId } });
-                renderMembers();
+    function stop() {
+        session?.abort();
+        session = undefined;
+        clearTimeout(reconnect);
+        clearTimeout(retryControls);
+        renderRoster([]);
+    }
+
+    function failed(error: unknown, signal: AbortSignal) {
+        if (signal.aborted) return;
+        if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+            stop();
+            requestedRoom = access?.roomId ?? requestedRoom;
+            access = undefined;
+            latest = undefined;
+            entries.clear();
+            renderLog();
+            status.textContent = 'Доступ к группе завершён. Подключите стол заново.';
+        } else {
+            status.textContent = error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    function receiveReceipt(receipt: Receipt) {
+        const entry = entries.get(receipt.requestId);
+        if (!entry || entry.characterId !== receipt.characterId) return;
+        const next = mergeReceipt(entry.receipt, receipt);
+        if (!awaitingReceipt(next)) roomCommands.forget(entry);
+        if (next === entry.receipt) return;
+        entry.receipt = next;
+        entry.error = undefined;
+        renderLog();
+    }
+
+    async function command(entry: Entry, submit: boolean, background = false) {
+        if (!session || !access || entry.roomId !== access.roomId || (!submit && checking.has(entry))) return;
+        if (submit && (!entry.action || Date.now() < retryAllowedAt)) return;
+        if (!submit) checking.add(entry);
+        const { signal } = session;
+        if (submit) {
+            entry.attempts++;
+            entry.submissionRejected = false;
+            entry.automaticUntil = Date.now() + statusRecoveryMs;
+        }
+        if (!background) {
+            entry.error = undefined;
+            renderLog();
+        }
+        try {
+            const receipt = submit
+                ? await roomCommands.send(access, entry, entry.action!, signal)
+                : await roomCommands.read(access, entry, signal);
+            if (!signal.aborted) receiveReceipt(receipt);
+        } catch (error) {
+            if (signal.aborted) return;
+            if (!submit && error instanceof HttpError && error.status === 404 && !entry.receipt) {
+                entry.error = 'Квитанция пока не найдена. Демо не повторяет команду автоматически.';
+                renderLog();
+                return;
             }
-            if (event.type !== 'lss:group-members') return;
-            const roster = event.payload;
-            if (typeof roster?.groupId !== 'string' || (groupId && groupId !== roster.groupId) || !Array.isArray(roster.members)) return;
-            groupId = roster.groupId;
-            members = roster.members.filter(member => (
-                typeof member?.characterId === 'string' && typeof member.name === 'string'
-            ));
-            renderMembers();
-        });
-        iframe.addEventListener('load', () => {
-            if (iframe.parentElement !== frameHost) return;
-            frameLoaded = true;
-            renderControls();
-        });
-        iframe.src = url.href;
-        frameHost.replaceChildren(iframe);
-        renderMembers();
+            if (background && !(error instanceof HttpError && [401, 403].includes(error.status))) return;
+            if (submit && error instanceof HttpError && error.status === 429) {
+                retryAllowedAt = Math.max(retryAllowedAt, error.retryAt ?? Date.now());
+                entry.submissionRejected = true;
+                entry.error = 'Лимит команд. Повторите тот же ID после паузы.';
+                renderLog();
+                refreshRetryControls();
+                return;
+            }
+            if (submit && error instanceof HttpError && [400, 404, 409].includes(error.status)) {
+                entry.submissionRejected = true;
+                roomCommands.forget(entry);
+            }
+            entry.error = error instanceof HttpError ? error.message : 'Проверьте статус по исходному ID. ' + String(error);
+            renderLog();
+            failed(error, signal);
+        } finally {
+            if (!submit) checking.delete(entry);
+        }
     }
 
-    form.addEventListener('submit', event => {
-        event.preventDefault();
-        if (damage.disabled || !groupId) return;
-        send({
-            version: 1,
-            roomId: groupId,
-            characterId: target.value,
-            requestId: crypto.randomUUID(),
-            action: { type: 'health.damage', amount: amount.valueAsNumber },
-        });
-    });
-    target.addEventListener('change', renderControls);
-    amount.addEventListener('input', renderControls);
-    repeat.addEventListener('click', () => {
-        if (latestCommand && !repeat.disabled) send(latestCommand);
-    });
+    function reconcilePending() {
+        const now = Date.now();
+        for (const entry of entries.values()) {
+            if (!entry.submissionRejected && awaitingReceipt(entry.receipt) && now < entry.automaticUntil
+                && withinReceiptWindow(entry, now) && roster.some(member => member.characterId === entry.characterId)) {
+                void command(entry, false, true);
+            }
+        }
+    }
 
-    return { openGroup, closeGroup };
+    const loading = new Map<string, AbortSignal>();
+    async function receiveCharacter(value: Character, signal: AbortSignal) {
+        if (signal.aborted || !roster.some(member => member.characterId === value.characterId)) return;
+        characters.set(value.characterId, value);
+        if (value.characterId === target.value) renderCharacter();
+        if (schemas.has(value.actionSchema) || loading.get(value.actionSchema) === signal) return;
+        loading.set(value.actionSchema, signal);
+        try {
+            const response = await fetch(value.actionSchema, { signal, credentials: 'omit', redirect: 'error' });
+            if (!response.ok) throw new Error('Не удалось загрузить схему действий.');
+            const schema = await response.json();
+            if (signal.aborted) return;
+            schemas.set(value.actionSchema, schema);
+            renderCharacter();
+        } catch (error) {
+            failed(error, signal);
+        } finally {
+            if (loading.get(value.actionSchema) === signal) loading.delete(value.actionSchema);
+        }
+    }
+
+    async function watch(grant: Access, signal: AbortSignal) {
+        try {
+            const get = async (path: string) => (await roomRequest(apiOrigin, grant, path, signal)).json();
+            const list = await get('/characters');
+            if (signal.aborted) return;
+            renderRoster(list.characters);
+            reconcilePending();
+            if (target.value) await receiveCharacter(await get(characterPath(target.value)), signal);
+            if (signal.aborted) return;
+            await watchRoomEvents(apiOrigin, grant, signal, (event, value) => {
+                consecutiveErrors = 0;
+                if (event === 'roster') renderRoster((value as { characters: Member[] }).characters);
+                if (event === 'character') void receiveCharacter(value as Character, signal);
+                if (event === 'command') receiveReceipt(value as Receipt);
+            }, firstFrame => {
+                if (firstFrame) status.textContent = 'Подключена группа ' + grant.roomId;
+                reconcilePending();
+            });
+        } catch (error) {
+            failed(error, signal);
+        }
+        if (signal.aborted) return;
+        status.textContent = 'Связь прервалась. Обновляем состав, снимок и статусы команд.';
+        reconnect = window.setTimeout(() => void watch(grant, signal), Math.min(15_000, 1000 * 2 ** consecutiveErrors++));
+    }
+
+    async function start() {
+        stop();
+        session = new AbortController();
+        const { signal } = session;
+        const params = new URLSearchParams(location.search);
+        if (params.has('code') || params.has('error')) {
+            history.replaceState(null, '', location.pathname + '?mode=master');
+            try {
+                const grant = await exchange(params, apiOrigin, signal);
+                if (signal.aborted) return;
+                access = grant;
+                memberSelection.reset();
+                actionSelection.reset();
+                requestedRoom = null;
+                entries.clear();
+                latest = undefined;
+                retryAllowedAt = 0;
+                const automaticUntil = Date.now() + statusRecoveryMs;
+                for (const pending of roomCommands.pending(grant.roomId)) {
+                    latest = { ...pending, attempts: 0, automaticUntil };
+                    entries.set(latest.requestId, latest);
+                }
+                renderLog();
+            } catch (error) {
+                failed(error, signal);
+                return;
+            }
+        }
+        if (access) {
+            refreshRetryControls();
+            void watch(access, signal);
+        }
+        else status.textContent = 'Подключите стол и выберите группу в ЛСС.';
+    }
+
+    connect.addEventListener('click', () => void authorize(sheetOrigin, requestedRoom).catch(error => {
+        status.textContent = String(error);
+    }));
+    target.addEventListener('change', () => {
+        memberSelection.choose(target.value);
+        actionSelection.reset();
+        renderCharacter();
+    });
+    kind.addEventListener('change', () => {
+        actionSelection.choose(kind.value);
+        renderCharacter();
+    });
+    items.addEventListener('change', () => {
+        try { draft.chooseItem(); } catch {
+            draft.selectDraftItem();
+            status.textContent = 'Исправьте JSON, чтобы выбрать запись.';
+        }
+        controls();
+    });
+    editor.addEventListener('input', () => { draft.selectDraftItem(); controls(); });
+    byId('master-actions').addEventListener('submit', event => {
+        event.preventDefault();
+        if (execute.disabled || !access) return;
+        let action: Action;
+        try { action = JSON.parse(editor.value); } catch { status.textContent = 'Проверьте JSON команды.'; return; }
+        if (!action || action.type !== kind.value) { status.textContent = 'Поле type должно совпадать с выбранным действием.'; return; }
+        const firstSentAt = Date.now();
+        latest = {
+            requestId: crypto.randomUUID(), roomId: access.roomId, characterId: target.value, action,
+            attempts: 0, firstSentAt, automaticUntil: firstSentAt + statusRecoveryMs,
+        };
+        entries.set(latest.requestId, latest);
+        void command(latest, true);
+    });
+    repeat.addEventListener('click', () => { if (latest) void command(latest, true); });
+    check.addEventListener('click', () => { if (latest) void command(latest, false); });
+    return { start, stop };
 }

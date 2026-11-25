@@ -88,7 +88,7 @@ iframe { display: block; width: 100%; height: max(540px, calc(100dvh - 10rem)); 
     margin-top: 0.9rem;
     font-size: 0.88rem;
 }
-.master-actions select, .master-actions input {
+.master-actions select, .master-actions textarea {
     width: 100%;
     min-width: 0;
     padding: 0.35rem;
@@ -96,7 +96,9 @@ iframe { display: block; width: 100%; height: max(540px, calc(100dvh - 10rem)); 
     border-radius: 0.35rem;
     font: inherit;
 }
-.master-actions input { max-width: 6rem; }
+#master-action-json { resize: vertical; font-family: monospace; }
+#master-frame-host { padding: 1rem; }
+#master-snapshot { max-height: 70vh; }
 .master-actions .action-row { grid-column: 1 / -1; }
 .action-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.65rem; }
 
@@ -113,7 +115,7 @@ button {
 }
 
 button:not(:disabled):hover { background: #e5f4f0; border-color: var(--accent); }
-#damage:not(:disabled), #master-damage:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); }
+#damage:not(:disabled), #master-execute:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); }
 button:disabled { color: #5b6c71; background: #f1f4f4; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 

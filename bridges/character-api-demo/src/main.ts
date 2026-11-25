@@ -111,7 +111,7 @@ const resources = byId('resources');
 
 const entries = new Map<string, JournalEntry>();
 const params = new URLSearchParams(location.search);
-const master = createMasterDemo(() => getGroupUrl('create'), createFrame);
+const master = createMasterDemo(getSheetUrl().origin);
 let masterMode = false;
 let groupCode = params.get('groupCode')?.trim() || null;
 let groupName: string | undefined;
@@ -482,8 +482,7 @@ function openGroupPicker(mode: 'list' | 'create' = 'list') {
         renderGroupStatus();
         closeGroupPicker();
         pickGroup.focus();
-        if (masterMode) master.openGroup(code);
-        else offerGroup();
+        offerGroup();
     });
     iframe.src = url.href;
     groupFrameHost.replaceChildren(iframe);
@@ -567,15 +566,17 @@ function setMasterMode(enabled: boolean) {
     masterRoomStatus.hidden = !enabled;
     playerPanel.hidden = enabled;
     masterPanel.hidden = !enabled;
+    pickGroup.hidden = enabled;
+    byId('master-connect').hidden = !enabled;
     frameHost.hidden = enabled;
     masterFrameHost.hidden = !enabled;
     if (enabled) {
         closeSheet();
         open.hidden = true;
-        if (groupCode) master.openGroup(groupCode);
+        void master.start();
         return;
     }
-    master.closeGroup();
+    master.stop();
     openSheet();
 }
 
@@ -626,14 +627,14 @@ let restoreSheet = false;
 window.addEventListener('pagehide', () => {
     restoreSheet = Boolean(bridge);
     if (restoreSheet) closeSheet();
-    if (masterMode) master.closeGroup();
+    if (masterMode) master.stop();
     closeGroupPicker();
 });
 window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
-    if (masterMode && groupCode) master.openGroup(groupCode);
+    if (masterMode) void master.start();
     else if (restoreSheet) openSheet();
 });
 
 renderGroupStatus();
-setMasterMode(params.get('mode') === 'master');
+setMasterMode(params.get('mode') === 'master' || params.has('code') || params.has('error'));
