@@ -41,10 +41,30 @@
                     <div id="group-frame-host"></div>
                 </section>
                 <div id="frame-host" class="frame-host"></div>
-                <section id="master-frame-host" hidden>
-                    <h2>Снимок персонажа</h2>
-                    <pre id="master-snapshot">Снимок ещё не получен.</pre>
-                </section>
+                <div id="master-frame-host" hidden>
+                    <section class="group-sync" aria-labelledby="master-sync-title" data-testid="master-sync-flow">
+                        <div class="section-title">
+                            <h2 id="master-sync-title">Как стол синхронизирует группу</h2>
+                            <span id="master-group-stream" data-testid="master-group-stream" data-state="idle">Поток не открыт</span>
+                        </div>
+                        <p>Мастер один раз подключает группу в ЛСС. Для этой группы стол открывает один поток SSE.</p>
+                        <code class="group-sync-endpoint">GET /character-api/v1/groups/{groupId}/events</code>
+                        <ol class="group-sync-flow">
+                            <li><strong>1. Группа в ЛСС</strong>
+                                <span>Отдаёт состав <code>roster</code>, снимки <code>character</code> и квитанции <code>command</code>.</span></li>
+                            <li><strong>2. Стол интегратора</strong>
+                                <span>Применяет события к своему состоянию группы и передаёт нужные данные своим игрокам через свой сетевой канал.</span></li>
+                            <li><strong>3. Игроки стола</strong>
+                                <span>Получают обновления от стола. Отдельные подписки на ЛСС и токен группы им не нужны.</span></li>
+                        </ol>
+                        <p class="muted">Открытый лист игрока, во вкладке или в iframe, исполняет команды, которым нужен лист.
+                            Он не заменяет групповой поток стола.</p>
+                    </section>
+                    <section aria-labelledby="master-snapshot-title">
+                        <h2 id="master-snapshot-title">Снимок персонажа</h2>
+                        <pre id="master-snapshot">Снимок ещё не получен.</pre>
+                    </section>
+                </div>
             </section>
             <aside id="player-panel" class="panel" aria-label="Панель интеграции">
                 <section id="token-area" aria-label="Токен" hidden>

@@ -22,6 +22,7 @@ export function createMasterDemo(sheetOrigin: string) {
     const apiOrigin = new URL(import.meta.env.VITE_API_URL || (local ? 'http://localhost:3000' : 'https://api.longstoryshort.app')).origin;
     const connect = byId<HTMLButtonElement>('master-connect');
     const status = byId('master-room-status');
+    const streamStatus = byId('master-group-stream');
     const target = byId<HTMLSelectElement>('master-target');
     const kind = byId<HTMLSelectElement>('master-kind');
     const items = byId<HTMLSelectElement>('master-items');
@@ -103,8 +104,19 @@ export function createMasterDemo(sheetOrigin: string) {
         controls();
     }
 
+    function setStreamState(state: 'idle' | 'connecting' | 'live' | 'reconnecting') {
+        streamStatus.dataset.state = state;
+        streamStatus.textContent = {
+            idle: 'Поток не открыт',
+            connecting: 'Подключаем поток…',
+            live: 'Групповой поток активен',
+            reconnecting: 'Восстанавливаем поток…',
+        }[state];
+    }
+
     function stop() {
         session?.abort();
+        setStreamState('idle');
         session = undefined;
         clearTimeout(reconnect);
         clearTimeout(retryControls);
@@ -230,13 +242,17 @@ export function createMasterDemo(sheetOrigin: string) {
                 if (event === 'character') void receiveCharacter(value as Character, signal);
                 if (event === 'command') receiveReceipt(value as Receipt);
             }, firstFrame => {
-                if (firstFrame) status.textContent = 'Подключена группа ' + grant.roomId;
+                if (firstFrame) {
+                    setStreamState('live');
+                    status.textContent = 'Подключена группа ' + grant.roomId;
+                }
                 reconcilePending();
             });
         } catch (error) {
             failed(error, signal);
         }
         if (signal.aborted) return;
+        setStreamState('reconnecting');
         status.textContent = 'Связь прервалась. Обновляем состав, снимок и статусы команд.';
         reconnect = window.setTimeout(() => void watch(grant, signal), Math.min(15_000, 1000 * 2 ** consecutiveErrors++));
     }
@@ -270,6 +286,7 @@ export function createMasterDemo(sheetOrigin: string) {
             }
         }
         if (access) {
+            setStreamState('connecting');
             refreshRetryControls();
             void watch(access, signal);
         }
