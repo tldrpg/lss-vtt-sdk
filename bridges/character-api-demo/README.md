@@ -87,6 +87,8 @@ npm run dev
 `saved` подтверждает изменение листа. Если Хроника ещё не подтвердила запись, это отдельное
 поле `chronicle` в квитанции.
 
+В сетевом демо команды `resource.current.adjust` и `resource.current.reset` показывают остаток и вычисленный максимум в `result`. Чтобы проверить зависимое состояние, наложите `unconscious` и попробуйте снять `prone`. Журнал покажет `phase: "unchanged"` и `reason: "unconscious"`. У бросков в `roll.record` доступны все грани, включая сброшенные. Пример команды `dice.result.record` показывает такой же бросок с преимуществом в дайснице открытого листа.
+
 ## Локальная проверка iframe SDK
 
 В Vite dev откройте `https://localhost:5173/dev/iframe.html?groupCode=<roomCode>`.

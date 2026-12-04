@@ -210,7 +210,7 @@ it('never sends a retained request ID once its 24-hour retry window has ended', 
     const network = vi.fn();
     vi.stubGlobal('fetch', network);
     const old = { roomId: 'campaign', characterId: 'mage', requestId: 'old-spend', firstSentAt: Date.now() - 86_400_000 };
-    await expect(commands.send({ roomId: old.roomId, accessToken: 'new-token' }, old, { type: 'resource.adjust' }, new AbortController().signal))
+    await expect(commands.send({ roomId: old.roomId, accessToken: 'new-token' }, old, { type: 'resource.current.adjust' }, new AbortController().signal))
         .rejects.toThrow('24 часа');
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();

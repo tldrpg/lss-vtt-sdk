@@ -33,11 +33,11 @@ it('keeps the entered damage when a live spell charge changes and starts a new d
 
 it('keeps the resource amount and requires a new selection if the resource in the draft disappears', () => {
     const { editor, items, form } = setup();
-    const adjust = { type: 'resource.adjust', resourceId: 'arrows', delta: -1 };
+    const adjust = { type: 'resource.current.adjust', resourceId: 'arrows', delta: -1 };
     const arrows = { id: 'arrows', name: 'Стрелы' };
     const bolts = { id: 'bolts', name: 'Болты' };
     form.show('hero', adjust.type, adjust, { resources: [arrows, bolts] });
-    editor.value = '{"type":"resource.adjust","resourceId":"arrows","delta":-3}';
+    editor.value = '{"type":"resource.current.adjust","resourceId":"arrows","delta":-3}';
     form.show('hero', adjust.type, adjust, { resources: [bolts] });
     expect(form.hasTarget()).toBe(false);
     expect(JSON.parse(editor.value)).toEqual({ type: adjust.type, resourceId: 'arrows', delta: -3 });
@@ -47,6 +47,16 @@ it('keeps the resource amount and requires a new selection if the resource in th
     expect(JSON.parse(editor.value)).toEqual({ type: adjust.type, resourceId: 'bolts', delta: -3 });
     form.show('hero', 'health.heal', { type: 'health.heal', amount: 5 }, { resources: [bolts] });
     expect(JSON.parse(editor.value)).toEqual({ type: 'health.heal', amount: 5 });
+});
+
+it('offers reset for counters with a maximum, including zero', () => {
+    const { editor, items, form } = setup();
+    const reset = { type: 'resource.current.reset', resourceId: 'example' };
+    form.show('hero', reset.type, reset, { resources: [
+        { id: 'unbounded', name: 'Запас', max: null }, { id: 'zero', name: 'Шкала', max: 0 },
+    ] });
+    expect(items.options.map(option => option.value)).toEqual(['', 'zero']);
+    expect(JSON.parse(editor.value)).toEqual({ type: reset.type, resourceId: 'zero' });
 });
 
 it('offers only spells with a bound charge counter, including an empty counter', () => {

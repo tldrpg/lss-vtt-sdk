@@ -9,7 +9,7 @@ type Character = {
     characterId: string; actions: string[]; actionSchema: string; freshness: string;
     snapshot: Snapshot | null;
 };
-type Schema = { definitions: Record<string, { examples?: Action[] }> };
+type Schema = { definitions: Record<string, { examples?: Action[]; enum?: string[] }> };
 type Entry = CommandIdentity & {
     action?: Action; attempts: number; automaticUntil: number; receipt?: Receipt; error?: string; submissionRejected?: boolean;
 };
@@ -103,8 +103,8 @@ export function createMasterDemo(sheetOrigin: string) {
         const character = characters.get(target.value);
         output.textContent = character ? JSON.stringify(character, null, 2) : 'Снимок ещё не получен.';
         actionSelection.render(kind, (character?.actions ?? []).map(id => new Option(id, id)), 'Выберите действие');
-        const example = character && schemas.get(character.actionSchema)?.definitions[kind.value]?.examples?.[0];
-        draft.show(target.value, kind.value, example, character?.snapshot);
+        const definitions = character && schemas.get(character.actionSchema)?.definitions;
+        draft.show(target.value, kind.value, definitions?.[kind.value]?.examples?.[0], character?.snapshot, definitions?.conditionId?.enum);
         controls();
     }
 
