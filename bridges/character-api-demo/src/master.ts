@@ -5,6 +5,8 @@ import { createRoomCommands, withinReceiptWindow, type CommandIdentity } from '.
 import { authorize, awaitingReceipt, exchange, HttpError, mergeReceipt, roomRequest, watchRoomEvents, type Access, type Receipt } from './room-client';
 
 type Member = { characterId: string; name: string };
+type GroupBinding = { roomId: string; roomCode: string };
+type CampaignAccess = Access & GroupBinding;
 type Character = {
     characterId: string; actions: string[]; actionSchema: string; freshness: string;
     snapshot: Snapshot | null;
@@ -38,7 +40,7 @@ export function createMasterDemo(sheetOrigin: string) {
     const roomCommands = createRoomCommands(apiOrigin, sessionStorage);
     const characters = new Map<string, Character>();
     const checking = new Set<Entry>();
-    let access: (Access & { roomCode: string }) | undefined;
+    let access: CampaignAccess | undefined;
     let session: AbortController | undefined;
     let reconnect: number | undefined;
     let retryControls: number | undefined;
@@ -60,12 +62,22 @@ export function createMasterDemo(sheetOrigin: string) {
     byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
     const campaignId = () => new URLSearchParams(location.search).get('campaignId') || 'demo';
     const bindingKey = () => 'lss:character-api-demo:group:' + apiOrigin + ':' + campaignId();
+    const tabTokenKey = (roomId: string) => bindingKey() + ':' + roomId;
 
-    function savedGroup(): { roomId: string; roomCode: string } | undefined {
+    function savedGroup(): GroupBinding | undefined {
         try {
             const stored = JSON.parse(localStorage.getItem(bindingKey()) ?? 'null');
-            if (stored?.roomId && typeof stored.roomCode === 'string') return stored;
+            if (typeof stored?.roomId === 'string' && stored.roomId && typeof stored.roomCode === 'string') {
+                return { roomId: stored.roomId, roomCode: stored.roomCode };
+            }
         } catch { /* The current OAuth session still works without browser storage. */ }
+    }
+
+    function savedAccess(binding: GroupBinding): CampaignAccess | undefined {
+        try {
+            const accessToken = sessionStorage.getItem(tabTokenKey(binding.roomId));
+            if (accessToken) return { ...binding, accessToken };
+        } catch { /* The master can reconnect when tab storage is unavailable. */ }
     }
 
     function renderBinding(binding?: { roomCode: string }) {
@@ -164,6 +176,9 @@ export function createMasterDemo(sheetOrigin: string) {
     function failed(error: unknown, signal: AbortSignal) {
         if (signal.aborted) return;
         if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
+            if (access) {
+                try { sessionStorage.removeItem(tabTokenKey(access.roomId)); } catch { /* Storage may be disabled. */ }
+            }
             stop();
             access = undefined;
             latest = undefined;
@@ -301,27 +316,20 @@ export function createMasterDemo(sheetOrigin: string) {
         session = new AbortController();
         const { signal } = session;
         const params = new URLSearchParams(location.search);
+        let binding = savedGroup();
+        let grant: CampaignAccess | undefined;
         connect.hidden = false;
         if (params.has('code') || params.has('error')) {
             connect.disabled = true;
             status.textContent = 'Проверяем ответ LSS…';
             try {
-                const grant = await exchange(params, apiOrigin, signal);
+                grant = await exchange(params, apiOrigin, signal);
                 if (signal.aborted) return;
-                access = grant;
-                memberSelection.reset();
-                actionSelection.reset();
+                binding = { roomId: grant.roomId, roomCode: grant.roomCode };
                 try {
-                    localStorage.setItem(bindingKey(), JSON.stringify({ roomId: grant.roomId, roomCode: grant.roomCode }));
-                } catch { /* Use the binding in memory until the next approval. */ }
-                entries.clear();
-                latest = undefined;
-                retryAllowedAt = 0;
-                const automaticUntil = Date.now() + statusRecoveryMs;
-                for (const pending of roomCommands.pending(grant.roomId)) {
-                    latest = { ...pending, attempts: 0, automaticUntil };
-                    entries.set(latest.requestId, latest);
-                }
+                    localStorage.setItem(bindingKey(), JSON.stringify(binding));
+                    sessionStorage.setItem(tabTokenKey(grant.roomId), grant.accessToken);
+                } catch { /* The grant remains usable in this document. */ }
             } catch (error) {
                 if (!signal.aborted) {
                     renderBinding();
@@ -330,23 +338,39 @@ export function createMasterDemo(sheetOrigin: string) {
                 }
                 return;
             }
+        } else if (!access && binding) {
+            grant = savedAccess(binding);
         }
-        const binding = access ?? savedGroup();
-        renderBinding(binding);
+        if (grant) {
+            access = grant;
+            memberSelection.reset();
+            actionSelection.reset();
+            entries.clear();
+            latest = undefined;
+            retryAllowedAt = 0;
+            const automaticUntil = Date.now() + statusRecoveryMs;
+            for (const pending of roomCommands.pending(grant.roomId)) {
+                latest = { ...pending, attempts: 0, automaticUntil };
+                entries.set(latest.requestId, latest);
+            }
+        }
+        renderBinding(access ?? binding);
         connect.hidden = Boolean(access);
         connect.disabled = false;
         if (access) {
             renderLog();
             party.hidden = false;
             partyStatus.textContent = 'Получаем состав группы…';
-            status.textContent = 'Кампания подключена.';
+            status.textContent = 'Подключаем стол к группе…';
             setStreamState('connecting');
             refreshRetryControls();
             void watch(access, signal);
+        } else if (binding) {
+            party.hidden = false;
+            partyStatus.textContent = 'Нажмите «Подключить стол», чтобы увидеть персонажей этой группы.';
+            status.textContent = 'Группа кампании сохранена.';
         } else {
-            status.textContent = binding
-                ? 'Код кампании сохранён. Подключите стол, чтобы снова видеть персонажей.'
-                : 'При первом подключении LSS создаст для кампании группу. Игроки войдут в неё по коду из своих листов.';
+            status.textContent = 'При первом подключении LSS создаст для кампании группу. Игроки войдут в неё по коду из своих листов.';
         }
     }
 
