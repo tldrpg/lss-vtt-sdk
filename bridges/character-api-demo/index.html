@@ -6,176 +6,79 @@
         <meta name="referrer" content="no-referrer">
         <title>Демо API персонажа · Long Story Short</title>
     </head>
-    <body>
+    <body class="table-page">
         <header class="page-header">
-            <div>
-                <h1>Демо API персонажа</h1>
-                <p id="connection-status" role="status" data-testid="connection-status" data-status="connecting">
-                    Подключаем лист…
-                </p>
-            </div>
+            <h1>Демо API персонажа</h1>
             <nav aria-label="Материалы интегратора">
                 <a href="https://longstoryshort.app/doc/developers/embedding/character-api-demo/">Инструкция</a>
                 <a href="https://github.com/tldrpg/lss-vtt-sdk/tree/master/bridges/character-api-demo">Исходник</a>
-                <button type="button" id="switch-mode">Режим мастера</button>
             </nav>
         </header>
-        <main class="workspace">
-            <section class="sheet" aria-label="Встроенный лист">
-                <div class="sheet-toolbar">
-                    <p id="group-status" role="status" data-testid="group-status">Группа не выбрана.</p>
-                    <p id="master-room-status" role="status" data-testid="master-room-status" hidden>Выберите группу мастера.</p>
-                    <div class="toolbar-actions">
-                        <button type="button" id="master-connect" hidden>Подключить стол</button>
-                        <button type="button" id="pick-group" aria-controls="group-picker" aria-expanded="false">Выбрать группу</button>
-                        <button type="button" id="close">Закрыть лист</button>
-                        <button type="button" id="open" hidden>Открыть лист</button>
-                    </div>
+        <main class="table-demo">
+            <section class="card campaign" aria-labelledby="campaign-name">
+                <div>
+                    <h2 id="campaign-name">Демо-кампания</h2>
+                    <p id="master-room-status" role="status" data-testid="master-room-status"></p>
                 </div>
-                <section id="group-picker" class="group-picker" aria-label="Выбор группы" hidden>
-                    <div class="toolbar-actions group-toolbar">
-                        <button type="button" id="list-groups">Мои группы</button>
-                        <button type="button" id="create-group">Новая группа</button>
-                        <button type="button" id="close-group-picker">Закрыть выбор</button>
-                    </div>
-                    <div id="group-frame-host"></div>
-                </section>
-                <div id="frame-host" class="frame-host"></div>
-                <div id="master-frame-host" hidden>
-                    <section class="group-sync" aria-labelledby="master-sync-title" data-testid="master-sync-flow">
-                        <div class="section-title">
-                            <h2 id="master-sync-title">Как стол синхронизирует группу</h2>
-                            <span id="master-group-stream" data-testid="master-group-stream" data-state="idle">Поток не открыт</span>
-                        </div>
-                        <p>Мастер один раз подключает группу в ЛСС. Для этой группы стол открывает один поток SSE.</p>
-                        <code class="group-sync-endpoint">GET /character-api/v1/groups/{groupId}/events</code>
-                        <ol class="group-sync-flow">
-                            <li><strong>1. Группа в ЛСС</strong>
-                                <span>Отдаёт состав <code>roster</code>, снимки <code>character</code> и квитанции <code>command</code>.</span></li>
-                            <li><strong>2. Стол интегратора</strong>
-                                <span>Применяет события к своему состоянию группы и передаёт нужные данные своим игрокам через свой сетевой канал.</span></li>
-                            <li><strong>3. Игроки стола</strong>
-                                <span>Получают обновления от стола. Отдельные подписки на ЛСС и токен группы им не нужны.</span></li>
-                        </ol>
-                        <p class="muted">Открытый лист игрока, во вкладке или в iframe, исполняет команды, которым нужен лист.
-                            Он не заменяет групповой поток стола.</p>
-                    </section>
-                    <section aria-labelledby="master-snapshot-title">
-                        <h2 id="master-snapshot-title">Снимок персонажа</h2>
-                        <pre id="master-snapshot">Снимок ещё не получен.</pre>
-                    </section>
-                </div>
+                <button type="button" id="master-connect" class="primary" disabled>Подключить стол</button>
             </section>
-            <aside id="player-panel" class="panel" aria-label="Панель интеграции">
-                <section id="token-area" aria-label="Токен" hidden>
-                    <div class="token-board">
-                        <button type="button" id="token" aria-controls="token-catalog" aria-expanded="false">Персонаж</button>
+            <section id="master-invite" class="card" aria-labelledby="invite-title" hidden>
+                <h2 id="invite-title">Код для игроков</h2>
+                <div class="invite-code">
+                    <code id="master-room-code"></code>
+                    <button type="button" id="copy-room-code">Скопировать код</button>
+                    <span id="copy-code-status" role="status"></span>
+                </div>
+                <p>Передайте код игроку. В своём листе он нажимает на портрет, выбирает «Комната» и вводит код.</p>
+                <a id="player-sheets" target="_blank" rel="noopener noreferrer">Открыть мои листы</a>
+            </section>
+            <section id="master-party" class="card" aria-labelledby="party-title" hidden>
+                <div class="section-title">
+                    <h2 id="party-title">Персонажи за столом</h2>
+                    <span id="master-group-stream" data-testid="master-group-stream" data-state="idle" role="status"></span>
+                </div>
+                <p id="party-status" role="status">Получаем состав группы…</p>
+                <label for="master-target" class="sr-only">Персонаж группы</label>
+                <select id="master-target" size="3" disabled hidden></select>
+            </section>
+            <section id="master-panel" class="card wide" aria-labelledby="master-actions-title" hidden>
+                <h2 id="master-actions-title">Действие персонажа</h2>
+                <form id="master-actions" class="master-actions">
+                    <label for="master-kind">Действие</label>
+                    <select id="master-kind" disabled></select>
+                    <label for="master-items" id="master-items-label" hidden>Запись из листа</label>
+                    <select id="master-items" hidden></select>
+                    <label for="master-action-json">Параметры (JSON)</label>
+                    <textarea id="master-action-json" rows="5" spellcheck="false"></textarea>
+                    <button type="submit" id="master-execute" class="primary" disabled>Выполнить действие</button>
+                </form>
+                <details>
+                    <summary>Снимок персонажа (JSON)</summary>
+                    <pre id="master-snapshot">Снимок ещё не получен.</pre>
+                </details>
+            </section>
+            <section id="master-history" class="card wide" aria-labelledby="master-log-title" hidden>
+                <div class="section-title">
+                    <h2 id="master-log-title">Журнал команд</h2>
+                    <div class="action-row">
+                        <button type="button" id="master-check" disabled>Проверить статус</button>
+                        <button type="button" id="master-repeat" disabled>Повторить тот же ID</button>
                     </div>
-                    <div id="token-catalog" class="token-catalog" role="region" aria-labelledby="token-title" hidden>
-                        <div class="section-title">
-                            <h2 id="token-title">Действия персонажа</h2>
-                            <button type="button" id="close-token-catalog">Закрыть действия</button>
-                        </div>
-                        <h3>Атаки</h3>
-                        <p id="attacks-empty" class="muted">В листе нет атак.</p>
-                        <ul id="attacks" class="action-list" role="list" aria-label="Атаки"></ul>
-                        <form id="saving-throw" class="action-row" hidden>
-                            <label for="save-ability">Характеристика</label>
-                            <select id="save-ability">
-                                <option value="str">Сила</option>
-                                <option value="dex">Ловкость</option>
-                                <option value="con">Телосложение</option>
-                                <option value="int">Интеллект</option>
-                                <option value="wis">Мудрость</option>
-                                <option value="cha">Харизма</option>
-                            </select>
-                            <button type="submit">Спасбросок</button>
-                        </form>
-                        <form id="ability-check" class="action-row" hidden>
-                            <label for="check-ability">Характеристика для проверки</label>
-                            <select id="check-ability"></select>
-                            <button type="submit">Проверка характеристики</button>
-                        </form>
-                        <form id="skill-check" class="action-row" hidden>
-                            <label for="check-skill">Навык</label>
-                            <select id="check-skill"></select>
-                            <button type="submit">Проверка навыка</button>
-                        </form>
-                        <div id="initiative" class="action-row" hidden>
-                            <button type="button" id="roll-initiative">Бросок инициативы</button>
-                        </div>
-                        <h3>Заклинания</h3>
-                        <p id="spells-empty" class="muted"></p>
-                        <ul id="spells" class="action-list" role="list" aria-label="Заклинания"></ul>
-                        <section id="resource-section" aria-labelledby="resource-title" hidden>
-                            <h3 id="resource-title">Ресурсы</h3>
-                            <ul id="resources" class="action-list" role="list" aria-label="Ресурсы"></ul>
-                        </section>
-                    </div>
-                </section>
-                <section aria-labelledby="health-title">
-                    <h2 id="health-title">Здоровье</h2>
-                    <dl class="health">
-                        <div><dt>Текущие HP</dt><dd data-testid="current-hp" id="hp-current">—</dd></div>
-                        <div><dt>Максимум</dt><dd data-testid="max-hp" id="hp-max">—</dd></div>
-                        <div><dt>Временные</dt><dd data-testid="temp-hp" id="hp-temp">—</dd></div>
-                    </dl>
-                    <p class="muted" id="revision">Снимок появится после разрешения доступа.</p>
-                    <div class="services">
-                        <label for="amount">Количество HP</label>
-                        <input id="amount" type="number" min="1" step="1" value="8" inputmode="numeric">
-                        <div class="action-row">
-                            <button type="button" id="damage" disabled>Нанести урон</button>
-                            <button type="button" id="heal" disabled>Вылечить</button>
-                            <button type="button" id="repeat" disabled>Повторить тот же ID</button>
-                        </div>
-                    </div>
-                </section>
-                <section aria-labelledby="log-title">
-                    <div class="section-title">
-                        <h2 id="log-title">Журнал команд</h2>
-                        <button type="button" id="copy">Копировать JSON</button>
-                    </div>
-                    <p class="muted" id="copy-status" role="status" hidden></p>
-                    <p class="muted" id="empty-log">Отправьте команду, чтобы увидеть ответ API.</p>
-                    <ol data-testid="command-log" id="command-log" class="command-log" aria-label="Команды и ответы"></ol>
-                    <details id="json">
-                        <summary>JSON снимка и команд</summary>
-                        <pre id="json-text"></pre>
-                    </details>
-                    <details class="example">
-                        <summary>Пример журнала без входа</summary>
-                        <p>Урон 8 при 10 текущих и 4 временных HP даёт 6 текущих и 0 временных.
-                            Лист сообщает <code>applied</code>. После записи приходит <code>saved</code>.
-                            Повтор того же ID возвращает <code>saved</code> для той же ревизии.</p>
-                    </details>
-                </section>
-            </aside>
-            <aside id="master-panel" class="panel" aria-label="Панель мастера" hidden>
-                <section aria-labelledby="master-actions-title">
-                    <h2 id="master-actions-title">Действие персонажа</h2>
-                    <form id="master-actions" class="master-actions">
-                        <label for="master-target">Персонаж группы</label>
-                        <select id="master-target" disabled></select>
-                        <label for="master-kind">Действие</label>
-                        <select id="master-kind" disabled></select>
-                        <label for="master-items" id="master-items-label" hidden>Запись из листа</label>
-                        <select id="master-items" hidden></select>
-                        <label for="master-action-json">Параметры (JSON)</label>
-                        <textarea id="master-action-json" rows="7" spellcheck="false"></textarea>
-                        <div class="action-row">
-                            <button type="submit" id="master-execute" disabled>Выполнить действие</button>
-                            <button type="button" id="master-check" disabled>Проверить статус</button>
-                            <button type="button" id="master-repeat" disabled>Повторить тот же ID</button>
-                        </div>
-                    </form>
-                </section>
-                <section aria-labelledby="master-log-title">
-                    <h2 id="master-log-title">Журнал команд мастера</h2>
-                    <ol id="master-command-log" data-testid="master-command-log" class="command-log"
-                        aria-label="Команды мастера и ответы" aria-live="polite"></ol>
-                </section>
-            </aside>
+                </div>
+                <ol id="master-command-log" data-testid="master-command-log" class="command-log"
+                    aria-label="Команды мастера и ответы" aria-live="polite"></ol>
+            </section>
+            <footer id="master-tools" class="wide" hidden>
+                <details data-testid="master-sync-flow">
+                    <summary>Как стол получает обновления</summary>
+                    <code>GET /character-api/v1/groups/{groupId}/events</code>
+                    <p>Стол открывает один поток SSE на группу. Событие <code>roster</code> обновляет состав,
+                        <code>character</code> приносит снимок, <code>command</code> — квитанцию.
+                        Стол передаёт обновления своим игрокам по собственному каналу.</p>
+                    <p>Оставьте лист игрока открытым для команд, которые он исполняет.</p>
+                </details>
+                <a id="master-manage-group" target="_blank" rel="noopener noreferrer">Настройки группы</a>
+            </footer>
         </main>
         <script type="module" src="/src/main.ts"></script>
     </body>

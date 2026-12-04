@@ -32,7 +32,6 @@ export function createRoomCommands(origin: string, storage: Pick<Storage, 'getIt
 
     return {
         pending: (roomId: string) => load().filter(entry => entry.roomId === roomId),
-        recentRoom: () => load().at(-1)?.roomId,
         forget(entry: CommandIdentity) {
             const existing = load();
             const rest = existing.filter(other => !same(other, entry));

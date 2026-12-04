@@ -38,7 +38,7 @@ export function createMasterDemo(sheetOrigin: string) {
     const roomCommands = createRoomCommands(apiOrigin, sessionStorage);
     const characters = new Map<string, Character>();
     const checking = new Set<Entry>();
-    let access: Access | undefined;
+    let access: (Access & { roomCode: string }) | undefined;
     let session: AbortController | undefined;
     let reconnect: number | undefined;
     let retryControls: number | undefined;
@@ -49,7 +49,40 @@ export function createMasterDemo(sheetOrigin: string) {
     const actionSelection = createLiveSelection();
     const draft = createActionEditor(editor, items, itemLabel);
     let consecutiveErrors = 0;
-    let requestedRoom = new URLSearchParams(location.search).get('roomId') ?? roomCommands.recentRoom() ?? null;
+    const invite = byId('master-invite');
+    const roomCode = byId('master-room-code');
+    const party = byId('master-party');
+    const partyStatus = byId('party-status');
+    const actionsPanel = byId('master-panel');
+    const historyPanel = byId('master-history');
+    const groupTools = byId('master-tools');
+    const copyStatus = byId('copy-code-status');
+    byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
+    const campaignId = () => new URLSearchParams(location.search).get('campaignId') || 'demo';
+    const bindingKey = () => 'lss:character-api-demo:group:' + apiOrigin + ':' + campaignId();
+
+    function savedGroup(): { roomId: string; roomCode: string } | undefined {
+        try {
+            const stored = JSON.parse(localStorage.getItem(bindingKey()) ?? 'null');
+            if (stored?.roomId && typeof stored.roomCode === 'string') return stored;
+        } catch { /* The current OAuth session still works without browser storage. */ }
+    }
+
+    function renderBinding(binding?: { roomCode: string }) {
+        const campaign = campaignId();
+        byId('campaign-name').textContent = campaign === 'demo' ? 'Демо-кампания' : campaign;
+        invite.hidden = groupTools.hidden = !binding;
+        roomCode.textContent = binding?.roomCode ?? '';
+        copyStatus.textContent = '';
+        const manage = byId<HTMLAnchorElement>('master-manage-group');
+        if (binding) {
+            const url = new URL('/iframe/group/', sheetOrigin);
+            url.searchParams.set('code', binding.roomCode);
+            manage.href = url.href;
+        } else {
+            manage.removeAttribute('href');
+        }
+    }
 
     function controls() {
         const character = characters.get(target.value);
@@ -77,6 +110,9 @@ export function createMasterDemo(sheetOrigin: string) {
 
     function renderRoster(members: Member[]) {
         roster = members;
+        target.hidden = actionsPanel.hidden = members.length === 0;
+        partyStatus.hidden = members.length > 0;
+        partyStatus.textContent = 'В группе пока нет персонажей.';
         memberSelection.render(target, members.map(member => new Option(member.name, member.characterId)), 'Выберите персонажа');
         for (const id of characters.keys()) {
             if (!members.some(member => member.characterId === id)) characters.delete(id);
@@ -85,6 +121,7 @@ export function createMasterDemo(sheetOrigin: string) {
     }
 
     function renderLog() {
+        historyPanel.hidden = !session || entries.size === 0;
         journal.replaceChildren(...Array.from(entries.values(), entry => {
             const row = document.createElement('li');
             row.dataset.requestId = entry.requestId;
@@ -118,6 +155,7 @@ export function createMasterDemo(sheetOrigin: string) {
         session?.abort();
         setStreamState('idle');
         session = undefined;
+        party.hidden = historyPanel.hidden = true;
         clearTimeout(reconnect);
         clearTimeout(retryControls);
         renderRoster([]);
@@ -127,11 +165,12 @@ export function createMasterDemo(sheetOrigin: string) {
         if (signal.aborted) return;
         if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
             stop();
-            requestedRoom = access?.roomId ?? requestedRoom;
             access = undefined;
             latest = undefined;
             entries.clear();
             renderLog();
+            renderBinding();
+            connect.hidden = false;
             status.textContent = 'Доступ к группе завершён. Подключите стол заново.';
         } else {
             status.textContent = error instanceof Error ? error.message : String(error);
@@ -244,7 +283,7 @@ export function createMasterDemo(sheetOrigin: string) {
             }, firstFrame => {
                 if (firstFrame) {
                     setStreamState('live');
-                    status.textContent = 'Подключена группа ' + grant.roomId;
+                    status.textContent = 'Кампания подключена.';
                 }
                 reconcilePending();
             });
@@ -262,15 +301,19 @@ export function createMasterDemo(sheetOrigin: string) {
         session = new AbortController();
         const { signal } = session;
         const params = new URLSearchParams(location.search);
+        connect.hidden = false;
         if (params.has('code') || params.has('error')) {
-            history.replaceState(null, '', location.pathname + '?mode=master');
+            connect.disabled = true;
+            status.textContent = 'Проверяем ответ LSS…';
             try {
                 const grant = await exchange(params, apiOrigin, signal);
                 if (signal.aborted) return;
                 access = grant;
                 memberSelection.reset();
                 actionSelection.reset();
-                requestedRoom = null;
+                try {
+                    localStorage.setItem(bindingKey(), JSON.stringify({ roomId: grant.roomId, roomCode: grant.roomCode }));
+                } catch { /* Use the binding in memory until the next approval. */ }
                 entries.clear();
                 latest = undefined;
                 retryAllowedAt = 0;
@@ -279,23 +322,56 @@ export function createMasterDemo(sheetOrigin: string) {
                     latest = { ...pending, attempts: 0, automaticUntil };
                     entries.set(latest.requestId, latest);
                 }
-                renderLog();
             } catch (error) {
-                failed(error, signal);
+                if (!signal.aborted) {
+                    renderBinding();
+                    connect.disabled = false;
+                    failed(error, signal);
+                }
                 return;
             }
         }
+        const binding = access ?? savedGroup();
+        renderBinding(binding);
+        connect.hidden = Boolean(access);
+        connect.disabled = false;
         if (access) {
+            renderLog();
+            party.hidden = false;
+            partyStatus.textContent = 'Получаем состав группы…';
+            status.textContent = 'Кампания подключена.';
             setStreamState('connecting');
             refreshRetryControls();
             void watch(access, signal);
+        } else {
+            status.textContent = binding
+                ? 'Код кампании сохранён. Подключите стол, чтобы снова видеть персонажей.'
+                : 'При первом подключении LSS создаст для кампании группу. Игроки войдут в неё по коду из своих листов.';
         }
-        else status.textContent = 'Подключите стол и выберите группу в ЛСС.';
     }
 
-    connect.addEventListener('click', () => void authorize(sheetOrigin, requestedRoom).catch(error => {
-        status.textContent = String(error);
-    }));
+    byId('copy-room-code').addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(roomCode.textContent ?? '');
+            copyStatus.textContent = 'Код скопирован.';
+        } catch {
+            const range = document.createRange();
+            range.selectNodeContents(roomCode);
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            copyStatus.textContent = 'Скопируйте выделенный код вручную.';
+        }
+    });
+    connect.addEventListener('click', async () => {
+        connect.disabled = true;
+        try {
+            await authorize(sheetOrigin, campaignId(), access?.roomId ?? savedGroup()?.roomId);
+        } catch (error) {
+            connect.disabled = false;
+            status.textContent = String(error);
+        }
+    });
     target.addEventListener('change', () => {
         memberSelection.choose(target.value);
         actionSelection.reset();

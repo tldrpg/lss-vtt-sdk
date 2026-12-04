@@ -8,25 +8,30 @@ it('accepts only a callback for this tab and consumes its verifier before exchan
     vi.stubGlobal('crypto', webcrypto);
     const values = new Map<string, string>();
     const assign = vi.fn();
+    const replaceState = vi.fn();
+    vi.stubGlobal('history', { replaceState });
     vi.stubGlobal('location', { origin: 'https://table.example', pathname: '/demo/', assign });
     vi.stubGlobal('sessionStorage', {
         getItem: (key: string) => values.get(key),
         setItem: (key: string, value: string) => values.set(key, value),
         removeItem: (key: string) => values.delete(key),
     });
-    const token = { accessToken: 'test-grant', roomId: 'test-room', tokenType: 'Bearer' };
+    const token = { accessToken: 'test-grant', roomId: 'test-room', roomCode: 'Ax3bC9', tokenType: 'Bearer' };
     const network = vi.fn(async () => Response.json(token));
     vi.stubGlobal('fetch', network);
     const signal = new AbortController().signal;
-    await authorize('https://sheet.example');
+    await authorize('https://sheet.example', 'winter');
     await expect(exchange(new URLSearchParams({ state: 'foreign-tab', code: 'code' }), 'https://api.example', signal))
         .rejects.toThrow('этой вкладки');
     expect(network).not.toHaveBeenCalled();
 
-    await authorize('https://sheet.example');
+    await authorize('https://sheet.example', 'winter', 'test-room');
     const query = new URL(assign.mock.lastCall![0]).searchParams;
+    expect(query.get('campaign_id')).toBe('winter');
+    expect(query.get('room_id')).toBe('test-room');
     const params = new URLSearchParams({ state: query.get('state')!, code: 'code' });
-    await expect(exchange(params, 'https://api.example', signal)).resolves.toMatchObject({ roomId: 'test-room' });
+    await expect(exchange(params, 'https://api.example', signal)).resolves.toMatchObject({ roomId: 'test-room', roomCode: 'Ax3bC9' });
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/demo/?campaignId=winter');
     expect(network).toHaveBeenCalledTimes(1);
     await expect(exchange(params, 'https://api.example', signal)).rejects.toThrow('этой вкладки');
     expect(network).toHaveBeenCalledTimes(1);

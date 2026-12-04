@@ -5,16 +5,17 @@ function base64url(bytes: Uint8Array) {
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function authorize(sheetOrigin: string, roomId?: string | null) {
+export async function authorize(sheetOrigin: string, campaignId: string, roomId?: string) {
     const state = crypto.randomUUID();
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     const redirect = location.origin + location.pathname;
-    sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, redirect }));
+    sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, redirect, campaignId }));
     const url = new URL('/oauth/authorize/', sheetOrigin);
     url.search = new URLSearchParams({
         response_type: 'code', client_id: clientId, scope: 'room:read room:command', redirect_uri: redirect,
-        state, code_challenge: challenge, code_challenge_method: 'S256',
+        state, code_challenge: challenge, code_challenge_method: 'S256', campaign_id: campaignId,
+        ...(campaignId === 'demo' && { campaign_name: 'Демо-кампания' }),
     }).toString();
     if (roomId) url.searchParams.set('room_id', roomId);
     location.assign(url.href);
@@ -22,11 +23,15 @@ export async function authorize(sheetOrigin: string, roomId?: string | null) {
 
 export type Access = { accessToken: string; roomId: string };
 
-export async function exchange(params: URLSearchParams, apiOrigin: string, signal: AbortSignal): Promise<Access> {
+export async function exchange(params: URLSearchParams, apiOrigin: string, signal: AbortSignal): Promise<Access & { roomCode: string }> {
     const stored = sessionStorage.getItem(pendingKey);
     sessionStorage.removeItem(pendingKey);
     const pending = stored && JSON.parse(stored);
-    if (!pending?.state || pending.state !== params.get('state') || pending.redirect !== location.origin + location.pathname) {
+    const matches = typeof pending?.campaignId === 'string' && pending.state && pending.state === params.get('state')
+        && pending.redirect === location.origin + location.pathname;
+    const search = matches ? '?' + new URLSearchParams({ campaignId: pending.campaignId }) : '';
+    history.replaceState(null, '', location.pathname + search);
+    if (!matches) {
         throw new Error('Ответ входа не соответствует запросу этой вкладки. Подключите стол заново.');
     }
     if (params.get('error') || !params.get('code')) throw new Error('Доступ к группе не предоставлен.');
@@ -39,8 +44,10 @@ export async function exchange(params: URLSearchParams, apiOrigin: string, signa
     });
     if (!response.ok) throw new Error('Срок кода входа истёк или обмен отклонён. Подключите стол заново.');
     const access = await response.json();
-    if (!access.roomId || !access.accessToken || access.tokenType !== 'Bearer') throw new Error('Некорректный ответ OAuth.');
-    return { accessToken: access.accessToken, roomId: access.roomId };
+    if (!access.roomId || !access.accessToken || access.tokenType !== 'Bearer' || typeof access.roomCode !== 'string' || !/^[A-Za-z0-9]{6}$/.test(access.roomCode)) {
+        throw new Error('Некорректный ответ OAuth.');
+    }
+    return { accessToken: access.accessToken, roomId: access.roomId, roomCode: access.roomCode };
 }
 
 function retryAt(value: string | null) {
