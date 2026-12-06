@@ -71,6 +71,14 @@ export async function roomRequest(origin: string, access: Access, suffix: string
     return response;
 }
 
+export async function actionSchemaRequest(origin: string, signal: AbortSignal) {
+    const response = await fetch(new URL('/character-api/v1/schema/character-actions.json', origin), {
+        signal, credentials: 'omit', redirect: 'error',
+    });
+    if (!response.ok) throw new Error(`Не удалось загрузить схему действий у API (HTTP ${response.status}).`);
+    return response;
+}
+
 export async function readEvents(stream: ReadableStream<Uint8Array>, receive: (event: string, data: unknown) => void,
     onFrame?: () => void, signal?: AbortSignal) {
     const reader = stream.getReader();

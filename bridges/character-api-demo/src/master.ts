@@ -2,7 +2,7 @@ import { createActionEditor, type Action, type Snapshot } from './action-editor'
 import { byId } from './elements';
 import { createLiveSelection } from './live-selection';
 import { createRoomCommands, withinReceiptWindow, type CommandIdentity } from './room-commands';
-import { authorize, awaitingReceipt, exchange, HttpError, mergeReceipt, roomRequest, watchRoomEvents, type Access, type Receipt } from './room-client';
+import { actionSchemaRequest, authorize, awaitingReceipt, exchange, HttpError, mergeReceipt, roomRequest, watchRoomEvents, type Access, type Receipt } from './room-client';
 
 type Member = { characterId: string; name: string };
 type GroupBinding = { roomId: string; roomCode: string };
@@ -35,7 +35,7 @@ export function createMasterDemo(sheetOrigin: string) {
     const check = byId<HTMLButtonElement>('master-check');
     const journal = byId('master-command-log');
     const output = byId('master-snapshot');
-    const schemas = new Map<string, Schema>();
+    let schema: Schema | undefined;
     const entries = new Map<string, Entry>();
     const roomCommands = createRoomCommands(apiOrigin, sessionStorage);
     const characters = new Map<string, Character>();
@@ -115,7 +115,7 @@ export function createMasterDemo(sheetOrigin: string) {
         const character = characters.get(target.value);
         output.textContent = character ? JSON.stringify(character, null, 2) : 'Снимок ещё не получен.';
         actionSelection.render(kind, (character?.actions ?? []).map(id => new Option(id, id)), 'Выберите действие');
-        const definitions = character && schemas.get(character.actionSchema)?.definitions;
+        const definitions = character && schema?.definitions;
         draft.show(target.value, kind.value, definitions?.[kind.value]?.examples?.[0], character?.snapshot, definitions?.conditionId?.enum);
         controls();
     }
@@ -260,24 +260,23 @@ export function createMasterDemo(sheetOrigin: string) {
         }
     }
 
-    const loading = new Map<string, AbortSignal>();
+    let loadingSchema: AbortSignal | undefined;
     async function receiveCharacter(value: Character, signal: AbortSignal) {
         if (signal.aborted || !roster.some(member => member.characterId === value.characterId)) return;
         characters.set(value.characterId, value);
         if (value.characterId === target.value) renderCharacter();
-        if (schemas.has(value.actionSchema) || loading.get(value.actionSchema) === signal) return;
-        loading.set(value.actionSchema, signal);
+        if (schema || loadingSchema === signal) return;
+        loadingSchema = signal;
         try {
-            const response = await fetch(value.actionSchema, { signal, credentials: 'omit', redirect: 'error' });
-            if (!response.ok) throw new Error('Не удалось загрузить схему действий.');
-            const schema = await response.json();
+            const response = await actionSchemaRequest(apiOrigin, signal);
+            const loaded = await response.json() as Schema;
             if (signal.aborted) return;
-            schemas.set(value.actionSchema, schema);
+            schema = loaded;
             renderCharacter();
         } catch (error) {
             failed(error, signal);
         } finally {
-            if (loading.get(value.actionSchema) === signal) loading.delete(value.actionSchema);
+            if (loadingSchema === signal) loadingSchema = undefined;
         }
     }
 

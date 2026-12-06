@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { authorize, exchange, mergeReceipt, readEvents, roomRequest, watchRoomEvents } from './room-client';
+import { actionSchemaRequest, authorize, exchange, mergeReceipt, readEvents, roomRequest, watchRoomEvents } from './room-client';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,6 +56,18 @@ it('keeps the bearer on the configured API while following no redirects', async 
     expect(url.href).toBe('https://api.example/character-api/v1/groups/group/characters');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-grant');
     expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' });
+});
+
+it('loads the action schema from the configured API without bearer or redirects', async () => {
+    const network = vi.fn(async (_url: URL, _init: RequestInit) => Response.json({ definitions: {} }));
+    vi.stubGlobal('fetch', network);
+    const signal = new AbortController().signal;
+    const response = await actionSchemaRequest('http://localhost:3000', signal);
+    expect(await response.json()).toEqual({ definitions: {} });
+    expect(network.mock.calls).toEqual([[
+        new URL('http://localhost:3000/character-api/v1/schema/character-actions.json'),
+        { signal, credentials: 'omit', redirect: 'error' },
+    ]]);
 });
 
 it('recovers a final receipt committed just before the new SSE subscription', async () => {
