@@ -50,7 +50,7 @@ export async function exchange(params: URLSearchParams, apiOrigin: string, signa
     return { accessToken: access.accessToken, roomId: access.roomId, roomCode: access.roomCode };
 }
 
-function retryAt(value: string | null) {
+export function retryAt(value: string | null) {
     const now = Date.now();
     if (!value) return now + 15_000;
     const next = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
@@ -61,12 +61,13 @@ export class HttpError extends Error {
     constructor(readonly status: number, readonly retryAt?: number) { super(`HTTP ${status}`); }
 }
 
-export async function roomRequest(origin: string, access: Access, suffix: string, signal: AbortSignal, init?: RequestInit) {
+export async function roomRequest(origin: string, access: Access, suffix: string, signal: AbortSignal,
+    { allowNotFound = false, ...init }: RequestInit & { allowNotFound?: boolean } = {}) {
     const path = '/character-api/v1/groups/' + encodeURIComponent(access.roomId) + suffix;
-    const headers = new Headers(init?.headers);
+    const headers = new Headers(init.headers);
     headers.set('Authorization', 'Bearer ' + access.accessToken);
     const response = await fetch(new URL(path, origin), { ...init, headers, credentials: 'omit', redirect: 'error', signal });
-    if (!response.ok) throw new HttpError(response.status,
+    if (!response.ok && !(allowNotFound && response.status === 404)) throw new HttpError(response.status,
         response.status === 429 ? retryAt(response.headers.get('Retry-After')) : undefined);
     return response;
 }
