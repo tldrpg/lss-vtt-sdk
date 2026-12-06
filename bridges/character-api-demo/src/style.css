@@ -57,6 +57,10 @@ button:disabled { color: #5b6c71; background: #f1f4f4; cursor: default; }
 .command-log:empty { margin: 0; }
 .command-log li { display: grid; gap: 0.35rem; padding-block: 0.55rem; overflow-wrap: anywhere; }
 .command-log li + li { border-top: 1px solid var(--line); }
+.history-section { margin-top: 1rem; }
+.history-section h3 { margin: 0; font-size: 0.95rem; }
+.history-note { margin-top: 0.45rem; color: var(--muted); font-size: 0.85rem; }
+.spell-description { margin-top: 0.45rem; white-space: pre-wrap; }
 details { margin-top: 0.65rem; border-top: 1px solid var(--line); padding-top: 0.65rem; }
 summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.85rem; }
 pre { overflow: auto; max-height: 18rem; font-size: 0.75rem; background: #eef2f4; padding: 0.65rem; border-radius: 0.4rem; }

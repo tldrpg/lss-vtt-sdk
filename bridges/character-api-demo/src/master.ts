@@ -1,4 +1,5 @@
 import { createActionEditor, type Action, type Snapshot } from './action-editor';
+import { createActivityLog } from './activity-log';
 import { byId } from './elements';
 import { createLiveSelection } from './live-selection';
 import { createRoomCommands, withinReceiptWindow, type CommandIdentity } from './room-commands';
@@ -13,11 +14,14 @@ type Character = {
 };
 type Schema = { definitions: Record<string, { examples?: Action[]; enum?: string[] }> };
 type Entry = CommandIdentity & {
-    action?: Action; attempts: number; automaticUntil: number; receipt?: Receipt; error?: string; submissionRejected?: boolean;
+    action?: Action; attempts: number; postsInFlight: number; automaticUntil: number;
+    receipt?: Receipt; error?: string; submissionRejected?: 'retry' | 'final';
 };
 
 const statusRecoveryMs = 120_000;
 const characterPath = (id: string) => '/characters/' + encodeURIComponent(id);
+const canClearCommand = (entry: Entry) => entry.postsInFlight === 0
+    && (!awaitingReceipt(entry.receipt) || entry.submissionRejected === 'final');
 
 export function createMasterDemo(sheetOrigin: string) {
     const local = new URL(sheetOrigin).hostname === 'localhost';
@@ -46,6 +50,8 @@ export function createMasterDemo(sheetOrigin: string) {
     let retryControls: number | undefined;
     let retryAllowedAt = 0;
     let roster: Member[] = [];
+    const activity = createActivityLog(byId<HTMLOListElement>('master-activity-log'),
+        id => roster.find(member => member.characterId === id)?.name ?? id);
     let latest: Entry | undefined;
     const memberSelection = createLiveSelection();
     const actionSelection = createLiveSelection();
@@ -57,6 +63,10 @@ export function createMasterDemo(sheetOrigin: string) {
     const partyStatus = byId('party-status');
     const actionsPanel = byId('master-panel');
     const historyPanel = byId('master-history');
+    const historyEmpty = byId('master-history-empty');
+    const activityPanel = byId('master-activity');
+    const commandsPanel = byId('master-commands');
+    const clearHistory = byId<HTMLButtonElement>('master-clear-history');
     const groupTools = byId('master-tools');
     const copyStatus = byId('copy-code-status');
     byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
@@ -132,8 +142,15 @@ export function createMasterDemo(sheetOrigin: string) {
         renderCharacter();
     }
 
+    function renderHistory() {
+        historyPanel.hidden = !session || !access;
+        activityPanel.hidden = activity.size === 0;
+        commandsPanel.hidden = entries.size === 0;
+        historyEmpty.hidden = !activityPanel.hidden || !commandsPanel.hidden;
+        clearHistory.disabled = activityPanel.hidden && !Array.from(entries.values()).some(canClearCommand);
+    }
+
     function renderLog() {
-        historyPanel.hidden = !session || entries.size === 0;
         journal.replaceChildren(...Array.from(entries.values(), entry => {
             const row = document.createElement('li');
             row.dataset.requestId = entry.requestId;
@@ -150,6 +167,7 @@ export function createMasterDemo(sheetOrigin: string) {
             row.append(name, id, result);
             return row;
         }));
+        renderHistory();
         controls();
     }
 
@@ -183,6 +201,7 @@ export function createMasterDemo(sheetOrigin: string) {
             access = undefined;
             latest = undefined;
             entries.clear();
+            activity.reset();
             renderLog();
             renderBinding();
             connect.hidden = false;
@@ -210,7 +229,8 @@ export function createMasterDemo(sheetOrigin: string) {
         const { signal } = session;
         if (submit) {
             entry.attempts++;
-            entry.submissionRejected = false;
+            entry.postsInFlight++;
+            entry.submissionRejected = undefined;
             entry.automaticUntil = Date.now() + statusRecoveryMs;
         }
         if (!background) {
@@ -232,21 +252,26 @@ export function createMasterDemo(sheetOrigin: string) {
             if (background && !(error instanceof HttpError && [401, 403].includes(error.status))) return;
             if (submit && error instanceof HttpError && error.status === 429) {
                 retryAllowedAt = Math.max(retryAllowedAt, error.retryAt ?? Date.now());
-                entry.submissionRejected = true;
+                entry.submissionRejected = 'retry';
                 entry.error = 'Лимит команд. Повторите тот же ID после паузы.';
                 renderLog();
                 refreshRetryControls();
                 return;
             }
             if (submit && error instanceof HttpError && [400, 404, 409].includes(error.status)) {
-                entry.submissionRejected = true;
+                entry.submissionRejected = 'final';
                 roomCommands.forget(entry);
             }
             entry.error = error instanceof HttpError ? error.message : 'Проверьте статус по исходному ID. ' + String(error);
             renderLog();
             failed(error, signal);
         } finally {
-            if (!submit) checking.delete(entry);
+            if (submit) {
+                entry.postsInFlight--;
+                if (!signal.aborted) renderHistory();
+            } else {
+                checking.delete(entry);
+            }
         }
     }
 
@@ -294,6 +319,7 @@ export function createMasterDemo(sheetOrigin: string) {
                 if (event === 'roster') renderRoster((value as { characters: Member[] }).characters);
                 if (event === 'character') void receiveCharacter(value as Character, signal);
                 if (event === 'command') receiveReceipt(value as Receipt);
+                if ((event === 'roll' || event === 'spell.cast') && activity.append(event, value)) renderHistory();
             }, firstFrame => {
                 if (firstFrame) {
                     setStreamState('live');
@@ -345,11 +371,12 @@ export function createMasterDemo(sheetOrigin: string) {
             memberSelection.reset();
             actionSelection.reset();
             entries.clear();
+            activity.reset();
             latest = undefined;
             retryAllowedAt = 0;
             const automaticUntil = Date.now() + statusRecoveryMs;
             for (const pending of roomCommands.pending(grant.roomId)) {
-                latest = { ...pending, attempts: 0, automaticUntil };
+                latest = { ...pending, attempts: 0, postsInFlight: 0, automaticUntil };
                 entries.set(latest.requestId, latest);
             }
         }
@@ -421,12 +448,21 @@ export function createMasterDemo(sheetOrigin: string) {
         const firstSentAt = Date.now();
         latest = {
             requestId: crypto.randomUUID(), roomId: access.roomId, characterId: target.value, action,
-            attempts: 0, firstSentAt, automaticUntil: firstSentAt + statusRecoveryMs,
+            attempts: 0, postsInFlight: 0, firstSentAt, automaticUntil: firstSentAt + statusRecoveryMs,
         };
         entries.set(latest.requestId, latest);
         void command(latest, true);
     });
     repeat.addEventListener('click', () => { if (latest) void command(latest, true); });
     check.addEventListener('click', () => { if (latest) void command(latest, false); });
+    clearHistory.addEventListener('click', () => {
+        activity.clear();
+        // Pending entries still receive receipts and retain their original request IDs.
+        for (const [id, entry] of entries) {
+            if (canClearCommand(entry)) entries.delete(id);
+        }
+        latest = Array.from(entries.values()).at(-1);
+        renderLog();
+    });
     return { start, stop };
 }

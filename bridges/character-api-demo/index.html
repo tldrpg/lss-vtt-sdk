@@ -59,21 +59,35 @@
             </section>
             <section id="master-history" class="card wide" aria-labelledby="master-log-title" hidden>
                 <div class="section-title">
-                    <h2 id="master-log-title">Журнал команд</h2>
-                    <div class="action-row">
-                        <button type="button" id="master-check" disabled>Проверить статус</button>
-                        <button type="button" id="master-repeat" disabled>Повторить тот же ID</button>
-                    </div>
+                    <h2 id="master-log-title">Журнал стола</h2>
+                    <button type="button" id="master-clear-history" disabled>Очистить историю</button>
                 </div>
-                <ol id="master-command-log" data-testid="master-command-log" class="command-log"
-                    aria-label="Команды мастера и ответы" aria-live="polite"></ol>
+                <p id="master-history-empty" class="history-note" role="status">Пока нет бросков, кастов и команд.</p>
+                <div id="master-activity" class="history-section" hidden>
+                    <h3>Броски и касты игроков</h3>
+                    <ol id="master-activity-log" data-testid="master-activity-log" class="command-log"
+                        aria-label="Броски и касты игроков" aria-live="polite"></ol>
+                </div>
+                <div id="master-commands" class="history-section" hidden>
+                    <div class="section-title">
+                        <h3>Команды мастера</h3>
+                        <div class="action-row">
+                            <button type="button" id="master-check" disabled>Проверить статус</button>
+                            <button type="button" id="master-repeat" disabled>Повторить тот же ID</button>
+                        </div>
+                    </div>
+                    <p class="history-note">Незавершённые команды остаются после очистки.</p>
+                    <ol id="master-command-log" data-testid="master-command-log" class="command-log"
+                        aria-label="Команды мастера и ответы" aria-live="polite"></ol>
+                </div>
             </section>
             <footer id="master-tools" class="wide" hidden>
                 <details data-testid="master-sync-flow">
                     <summary>Как стол получает обновления</summary>
                     <code>GET /character-api/v1/groups/{groupId}/events</code>
                     <p>Стол открывает один поток SSE на группу. Событие <code>roster</code> обновляет состав,
-                        <code>character</code> приносит снимок, <code>command</code> — квитанцию.
+                        <code>character</code> приносит снимок, <code>command</code> — квитанцию,
+                        а <code>roll</code> и <code>spell.cast</code> — готовые события игрока.
                         Стол передаёт обновления своим игрокам по собственному каналу.</p>
                     <p>Оставьте лист игрока открытым для команд, которые он исполняет.</p>
                 </details>

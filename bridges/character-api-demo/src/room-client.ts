@@ -97,7 +97,7 @@ export async function readEvents(stream: ReadableStream<Uint8Array>, receive: (e
                 buffer = buffer.slice(match.index + match[0].length);
                 const name = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
                 if (name === 'heartbeat') { onFrame?.(); continue; }
-                if (!name || !['character', 'roster', 'command'].includes(name)) continue;
+                if (!name || !['character', 'roster', 'command', 'roll', 'spell.cast'].includes(name)) continue;
                 const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
                 if (data) {
                     receive(name, JSON.parse(data));

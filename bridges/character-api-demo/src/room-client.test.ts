@@ -48,6 +48,25 @@ it('decodes one receipt across UTF-8 chunks and ignores SSE heartbeats', async (
     expect(receive.mock.calls).toEqual([['command', { name: 'Меч', phase: 'saved' }]]);
 });
 
+it('forwards checked player rolls and casts from the group stream alongside command receipts', async () => {
+    const roll = { record: { notation: '2d6+3', total: 10 }, display: { title: 'Атака' } };
+    const cast = {
+        id: 'shield-cast', characterId: 'mage',
+        spell: { id: 'shield', name: 'Щит', level: 1, castLevel: 1, payment: 'charge' }, rolls: [],
+    };
+    const manual = { id: 'manual-roll', characterId: 'mage', roll };
+    const command = { requestId: 'command-1', characterId: 'mage', phase: 'rolled', roll };
+    const frames = [
+        ['roll', manual], ['heartbeat', {}], ['future-event', {}], ['spell.cast', cast], ['command', command],
+    ] as const;
+    const bytes = new TextEncoder().encode(frames.map(([name, data]) =>
+        `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''));
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close(); } });
+    const receive = vi.fn();
+    await readEvents(stream, receive);
+    expect(receive.mock.calls).toEqual([['roll', manual], ['spell.cast', cast], ['command', command]]);
+});
+
 it('keeps the bearer on the configured API while following no redirects', async () => {
     const network = vi.fn(async (_url: URL, _init: RequestInit) => Response.json({}));
     vi.stubGlobal('fetch', network);
