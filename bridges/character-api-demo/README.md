@@ -33,12 +33,19 @@ cd bridges/character-api-demo
 npm ci
 ```
 
-Для соседних рабочих копий SDK и Storyview запустите демо из каталога `bridges/character-api-demo`.
+Для соседних рабочих копий SDK и Storyview сохраните эти параметры в локальном
+`bridges/character-api-demo/.env.development.local`. Относительные пути считаются от каталога
+демо. Этот файл действует при `npm run dev` и не меняет продакшен-сборку.
+
+```dotenv
+VITE_SHEET_URL=https://localhost:8000
+DEMO_TLS_CERT=../../../storyview/.cert/localhost+2.pem
+DEMO_TLS_KEY=../../../storyview/.cert/localhost+2-key.pem
+```
+
+Из каталога `bridges/character-api-demo` запустите демо.
 
 ```sh
-VITE_SHEET_URL=https://localhost:8000 \
-DEMO_TLS_CERT=../../../storyview/.cert/localhost+2.pem \
-DEMO_TLS_KEY=../../../storyview/.cert/localhost+2-key.pem \
 npm run dev
 ```
 
