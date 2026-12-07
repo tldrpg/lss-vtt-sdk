@@ -1,10 +1,12 @@
 # @longstoryshort/vtt-sdk
 
-Embed a [longstoryshort.app](https://longstoryshort.app) character sheet in any virtual tabletop via iframe and postMessage.
+> **Deprecated.** `@longstoryshort/vtt-sdk` and its iframe gameplay protocol remain available for existing integrations. For new integrations and migrations, use the [Character API over HTTP/SSE](https://longstoryshort.app/doc/developers/character-api/). You can still [embed the character sheet UI](https://longstoryshort.app/doc/developers/embedding/) without the SDK. This does not deprecate `@owlbear-rodeo/sdk`.
+
+This repository contains the legacy iframe SDK and [Character API demo](bridges/character-api-demo/) code. The Character API demo does not use the iframe gameplay protocol.
 
 ## How it works
 
-The sheet and your VTT run at different origins. They communicate only via `window.postMessage` — your code never reads the sheet's DOM, cookies, or auth token.
+In the legacy integration, the sheet and your VTT run at different origins. The SDK exchanges gameplay messages over `window.postMessage`. Your code never reads the sheet's DOM, cookies, or auth token.
 
 ```
 Your page (your origin)
@@ -31,7 +33,7 @@ npm install @owlbear-rodeo/sdk
 | `@longstoryshort/vtt-sdk` | Core: protocol types, `createBridgeSheetSource`, `createSheetClient`, `formatRollMessage`, `SHEET_IFRAME_SANDBOX` |
 | `@longstoryshort/vtt-sdk/owlbear` | `OwlbearAdapter`, `ObrAdapter`, OBR bootstrap helpers |
 
-## Quick start
+## Legacy integration example
 
 ```ts
 import { createBridgeSheetSource, SHEET_IFRAME_SANDBOX, formatRollMessage, rollVariant } from '@longstoryshort/vtt-sdk';
@@ -64,8 +66,9 @@ source.dispose();
 The full guides — sandbox requirements, protocol reference, utilities, and the annotated
 bridge/`OwlbearAdapter` reference — live in the Long Story Short docs, not in this repo:
 
-- [SDK guide](https://longstoryshort.app/doc/developers/embedding/sdk-guide/) — start here regardless of your VTT architecture.
-- [Bridge guide](https://longstoryshort.app/doc/developers/embedding/bridge-guide/) — for VTTs that use an extension/plugin model and need a separate static bridge page.
+- [Character API quickstart](https://longstoryshort.app/doc/developers/character-api/) — recommended for new gameplay integrations.
+- [SDK guide](https://longstoryshort.app/doc/developers/embedding/sdk-guide/) — reference for existing integrations.
+- [Bridge guide](https://longstoryshort.app/doc/developers/embedding/bridge-guide/) — reference for existing extensions that use a static bridge page.
 
 This repo keeps the code: the SDK source, the bridge template, and the deployed Owlbear
 Rodeo reference bridge below.
