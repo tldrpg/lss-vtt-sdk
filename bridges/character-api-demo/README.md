@@ -184,8 +184,12 @@ npm run build
 ```
 
 Сайт собирается в `dist/` с путём `/dnd/character-api-demo/`. По умолчанию ссылка на листы ведёт
-на `https://longstoryshort.app/characters/list/`. Путь публикации
-добавлен в существующий workflow мостов.
+на `https://longstoryshort.app/characters/list/`.
+
+Изменения демо при пуше в `master` запускают **Deploy Bridges**. Чтобы выложить уже слитую
+версию, запустите этот workflow вручную на `master`. Перед запуском убедитесь, что API
+отдаёт схему команд и принимает callback демо. После успешной выкладки откройте
+[публичное демо](https://bridge.longstoryshort.app/dnd/character-api-demo/) и проверьте подключение кампании.
 
 OAuth создаёт группу с идентификатором клиента `character-api-demo`. Origin демо зарегистрирован для встраивания
 на `https://bridge.longstoryshort.app` и в режиме разработки на `https://localhost:5173`.
