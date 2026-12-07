@@ -6,7 +6,6 @@ const roomPrefix = '/character-api/v1/groups/' + group;
 const accountCampaign = 'account/campaign';
 const api = 'https://api.example';
 const clientId = 'character-api-table';
-const secret = 'dev-credential-only';
 const oauth = { code: 'code', redirectUri: 'https://table.example/callback', verifier: 'verifier' };
 
 function fixture() {
@@ -17,13 +16,13 @@ function fixture() {
             expect(key).toBe(accountCampaign);
             const result = queue.then(() => work({
                 read: async () => value && { ...value },
-                write: async next => { value = { ...next }; },
+                write: async next => { value = next && { ...next }; },
             }));
             queue = result.catch(() => {});
             return result;
         },
     };
-    const client = () => new RoomConnection(api, clientId, secret, store);
+    const client = () => new RoomConnection(api, clientId, store);
     return { client, state: () => value };
 }
 
@@ -41,7 +40,8 @@ function intercept(handler: (path: string, req: RequestInit, auth: string | null
         expect(url.origin).toBe(api);
         const auth = new Headers(req.headers).get('Authorization');
         if (url.pathname === '/oauth/token') {
-            expect(auth).toBe('Basic ' + Buffer.from(`${clientId}:${secret}`).toString('base64'));
+            expect(auth).toBeNull();
+            expect((req.body as URLSearchParams).get('client_id')).toBe(clientId);
             expect(req.redirect).toBe('error');
         }
         return handler(url.pathname, req, auth);

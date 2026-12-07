@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { actionSchemaRequest, authorize, exchange, mergeReceipt, readEvents, roomRequest, watchRoomEvents } from './room-client';
+import { actionSchemaRequest, authorize, takeOAuthCallback, mergeReceipt, readEvents, roomRequest, watchRoomEvents } from './room-client';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,25 +16,18 @@ it('accepts only a callback for this tab and consumes its verifier before exchan
         setItem: (key: string, value: string) => values.set(key, value),
         removeItem: (key: string) => values.delete(key),
     });
-    const token = { accessToken: 'test-grant', roomId: 'test-room', roomCode: 'Ax3bC9', tokenType: 'Bearer' };
-    const network = vi.fn(async () => Response.json(token));
-    vi.stubGlobal('fetch', network);
-    const signal = new AbortController().signal;
     await authorize('https://sheet.example', 'winter');
-    await expect(exchange(new URLSearchParams({ state: 'foreign-tab', code: 'code' }), 'https://api.example', signal))
-        .rejects.toThrow('этой вкладки');
-    expect(network).not.toHaveBeenCalled();
-
+    expect(() => takeOAuthCallback(new URLSearchParams({ state: 'foreign-tab', code: 'code' }))).toThrow('этой вкладки');
     await authorize('https://sheet.example', 'winter', 'test-room');
     const query = new URL(assign.mock.lastCall![0]).searchParams;
     expect(query.get('campaign_id')).toBe('winter');
     expect(query.get('room_id')).toBe('test-room');
     const params = new URLSearchParams({ state: query.get('state')!, code: 'code' });
-    await expect(exchange(params, 'https://api.example', signal)).resolves.toMatchObject({ roomId: 'test-room', roomCode: 'Ax3bC9' });
+    expect(takeOAuthCallback(params)).toEqual({
+        code: 'code', roomId: 'test-room', redirectUri: 'https://table.example/demo/', verifier: expect.any(String),
+    });
     expect(replaceState).toHaveBeenCalledWith(null, '', '/demo/?campaignId=winter');
-    expect(network).toHaveBeenCalledTimes(1);
-    await expect(exchange(params, 'https://api.example', signal)).rejects.toThrow('этой вкладки');
-    expect(network).toHaveBeenCalledTimes(1);
+    expect(() => takeOAuthCallback(params)).toThrow('этой вкладки');
 });
 
 it('decodes one receipt across UTF-8 chunks and ignores SSE heartbeats', async () => {

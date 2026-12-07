@@ -3,11 +3,11 @@ import { createActivityLog } from './activity-log';
 import { byId } from './elements';
 import { createLiveSelection } from './live-selection';
 import { createRoomCommands, withinReceiptWindow, type CommandIdentity } from './room-commands';
-import { actionSchemaRequest, authorize, awaitingReceipt, exchange, HttpError, mergeReceipt, roomRequest, watchRoomEvents, type Access, type Receipt } from './room-client';
+import { actionSchemaRequest, authorize, awaitingReceipt, demoClientId, HttpError, mergeReceipt, takeOAuthCallback, type Receipt } from './room-client';
+import { createBrowserRoomStore } from './browser-room-store';
+import { RoomConnection, RoomConsentRequired, type RoomBinding } from './room-connection';
 
 type Member = { characterId: string; name: string };
-type GroupBinding = { roomId: string; roomCode: string };
-type CampaignAccess = Access & GroupBinding;
 type Character = {
     characterId: string; actions: string[]; actionSchema: string; freshness: string;
     snapshot: Snapshot | null;
@@ -44,9 +44,10 @@ export function createMasterDemo(sheetOrigin: string) {
     const roomCommands = createRoomCommands(apiOrigin, sessionStorage);
     const characters = new Map<string, Character>();
     const checking = new Set<Entry>();
-    let access: CampaignAccess | undefined;
+    const browser = createBrowserRoomStore();
+    const connection = new RoomConnection(apiOrigin, demoClientId, browser.store);
+    let access: RoomBinding | undefined;
     let session: AbortController | undefined;
-    let reconnect: number | undefined;
     let retryControls: number | undefined;
     let retryAllowedAt = 0;
     let roster: Member[] = [];
@@ -56,7 +57,6 @@ export function createMasterDemo(sheetOrigin: string) {
     const memberSelection = createLiveSelection();
     const actionSelection = createLiveSelection();
     const draft = createActionEditor(editor, items, itemLabel);
-    let consecutiveErrors = 0;
     const invite = byId('master-invite');
     const roomCode = byId('master-room-code');
     const party = byId('master-party');
@@ -72,23 +72,7 @@ export function createMasterDemo(sheetOrigin: string) {
     byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
     const campaignId = () => new URLSearchParams(location.search).get('campaignId') || 'demo';
     const bindingKey = () => 'lss:character-api-demo:group:' + apiOrigin + ':' + campaignId();
-    const tabTokenKey = (roomId: string) => bindingKey() + ':' + roomId;
-
-    function savedGroup(): GroupBinding | undefined {
-        try {
-            const stored = JSON.parse(localStorage.getItem(bindingKey()) ?? 'null');
-            if (typeof stored?.roomId === 'string' && stored.roomId && typeof stored.roomCode === 'string') {
-                return { roomId: stored.roomId, roomCode: stored.roomCode };
-            }
-        } catch { /* The current OAuth session still works without browser storage. */ }
-    }
-
-    function savedAccess(binding: GroupBinding): CampaignAccess | undefined {
-        try {
-            const accessToken = sessionStorage.getItem(tabTokenKey(binding.roomId));
-            if (accessToken) return { ...binding, accessToken };
-        } catch { /* The master can reconnect when tab storage is unavailable. */ }
-    }
+    const savedGroup = () => browser.binding(bindingKey());
 
     function renderBinding(binding?: { roomCode: string }) {
         const campaign = campaignId();
@@ -186,24 +170,20 @@ export function createMasterDemo(sheetOrigin: string) {
         setStreamState('idle');
         session = undefined;
         party.hidden = historyPanel.hidden = true;
-        clearTimeout(reconnect);
         clearTimeout(retryControls);
         renderRoster([]);
     }
 
     function failed(error: unknown, signal: AbortSignal) {
         if (signal.aborted) return;
-        if (error instanceof HttpError && (error.status === 401 || error.status === 403)) {
-            if (access) {
-                try { sessionStorage.removeItem(tabTokenKey(access.roomId)); } catch { /* Storage may be disabled. */ }
-            }
+        if (error instanceof RoomConsentRequired) {
             stop();
             access = undefined;
             latest = undefined;
             entries.clear();
             activity.reset();
             renderLog();
-            renderBinding();
+            renderBinding(savedGroup());
             connect.hidden = false;
             status.textContent = 'Доступ к группе завершён. Подключите стол заново.';
         } else {
@@ -238,9 +218,9 @@ export function createMasterDemo(sheetOrigin: string) {
             renderLog();
         }
         try {
-            const receipt = submit
-                ? await roomCommands.send(access, entry, entry.action!, signal)
-                : await roomCommands.read(access, entry, signal);
+            const receipt = await connection.withAccess(bindingKey(), signal, credentials => submit
+                ? roomCommands.send(credentials, entry, entry.action!, signal)
+                : roomCommands.read(credentials, entry, signal));
             if (!signal.aborted) receiveReceipt(receipt);
         } catch (error) {
             if (signal.aborted) return;
@@ -249,7 +229,7 @@ export function createMasterDemo(sheetOrigin: string) {
                 renderLog();
                 return;
             }
-            if (background && !(error instanceof HttpError && [401, 403].includes(error.status))) return;
+            if (background && !(error instanceof RoomConsentRequired)) return;
             if (submit && error instanceof HttpError && error.status === 429) {
                 retryAllowedAt = Math.max(retryAllowedAt, error.retryAt ?? Date.now());
                 entry.submissionRejected = 'retry';
@@ -305,35 +285,32 @@ export function createMasterDemo(sheetOrigin: string) {
         }
     }
 
-    async function watch(grant: Access, signal: AbortSignal) {
+    async function watch(key: string, signal: AbortSignal) {
         try {
-            const get = async (path: string) => (await roomRequest(apiOrigin, grant, path, signal)).json();
-            const list = await get('/characters');
-            if (signal.aborted) return;
-            renderRoster(list.characters);
-            reconcilePending();
-            if (target.value) await receiveCharacter(await get(characterPath(target.value)), signal);
-            if (signal.aborted) return;
-            await watchRoomEvents(apiOrigin, grant, signal, (event, value) => {
-                consecutiveErrors = 0;
-                if (event === 'roster') renderRoster((value as { characters: Member[] }).characters);
-                if (event === 'character') void receiveCharacter(value as Character, signal);
-                if (event === 'command') receiveReceipt(value as Receipt);
-                if ((event === 'roll' || event === 'spell.cast') && activity.append(event, value)) renderHistory();
-            }, firstFrame => {
-                if (firstFrame) {
+            await connection.watch(key, {
+                signal,
+                receive(event, value) {
+                    if (signal.aborted) return;
+                    if (event === 'roster') renderRoster((value as { characters: Member[] }).characters);
+                    if (event === 'character') void receiveCharacter(value as Character, signal);
+                    if (event === 'command') receiveReceipt(value as Receipt);
+                    if ((event === 'roll' || event === 'spell.cast') && activity.append(event, value)) renderHistory();
+                },
+                onLive() {
+                    if (signal.aborted) return;
                     setStreamState('live');
                     status.textContent = 'Кампания подключена.';
-                }
-                reconcilePending();
+                },
+                onReconnect() {
+                    if (signal.aborted) return;
+                    setStreamState('reconnecting');
+                    status.textContent = 'Восстанавливаем связь с группой…';
+                },
+                reconcile: async () => reconcilePending(),
             });
         } catch (error) {
             failed(error, signal);
         }
-        if (signal.aborted) return;
-        setStreamState('reconnecting');
-        status.textContent = 'Связь прервалась. Обновляем состав, снимок и статусы команд.';
-        reconnect = window.setTimeout(() => void watch(grant, signal), Math.min(15_000, 1000 * 2 ** consecutiveErrors++));
     }
 
     async function start() {
@@ -341,30 +318,28 @@ export function createMasterDemo(sheetOrigin: string) {
         session = new AbortController();
         const { signal } = session;
         const params = new URLSearchParams(location.search);
+        access = undefined;
         let binding = savedGroup();
-        let grant: CampaignAccess | undefined;
+        let grant: RoomBinding | undefined;
         connect.hidden = false;
         if (params.has('code') || params.has('error')) {
             connect.disabled = true;
             status.textContent = 'Проверяем ответ LSS…';
             try {
-                grant = await exchange(params, apiOrigin, signal);
+                const callback = takeOAuthCallback(params);
+                grant = await connection.connect(bindingKey(), callback);
                 if (signal.aborted) return;
-                binding = { roomId: grant.roomId, roomCode: grant.roomCode };
-                try {
-                    localStorage.setItem(bindingKey(), JSON.stringify(binding));
-                    sessionStorage.setItem(tabTokenKey(grant.roomId), grant.accessToken);
-                } catch { /* The grant remains usable in this document. */ }
+                binding = grant;
             } catch (error) {
                 if (!signal.aborted) {
-                    renderBinding();
+                    renderBinding(savedGroup());
                     connect.disabled = false;
                     failed(error, signal);
                 }
                 return;
             }
-        } else if (!access && binding) {
-            grant = savedAccess(binding);
+        } else if (binding && browser.connected(bindingKey())) {
+            grant = binding;
         }
         if (grant) {
             access = grant;
@@ -390,7 +365,7 @@ export function createMasterDemo(sheetOrigin: string) {
             status.textContent = 'Подключаем стол к группе…';
             setStreamState('connecting');
             refreshRetryControls();
-            void watch(access, signal);
+            void watch(bindingKey(), signal);
         } else if (binding) {
             party.hidden = false;
             partyStatus.textContent = 'Нажмите «Подключить стол», чтобы увидеть персонажей этой группы.';
