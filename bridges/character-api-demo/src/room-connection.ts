@@ -10,7 +10,7 @@ export interface RoomStoreEntry {
 }
 
 export interface RoomStore {
-    // Key by authenticated table account and campaign. Serialize across server
+    // Key by authenticated table account and room. Serialize across server
     // instances. Each write must be durable before it resolves, even if work later throws.
     exclusive<T>(key: string, work: (entry: RoomStoreEntry) => Promise<T>): Promise<T>;
 }
@@ -59,7 +59,7 @@ export class RoomConnection {
         });
         if (!response.ok) {
             const error = response.status === 400 && await response.json().catch(() => undefined);
-            if (error?.error === 'invalid_grant') throw new RoomConsentRequired('The campaign connection is no longer authorized.');
+            if (error?.error === 'invalid_grant') throw new RoomConsentRequired('The room connection is no longer authorized.');
             throw new HttpError(response.status,
                 response.status === 429 ? retryAt(response.headers.get('Retry-After')) : undefined);
         }
@@ -80,7 +80,7 @@ export class RoomConnection {
     }
 
     // Call only from the table's authenticated OAuth callback after validating
-    // its stored state and resolving the account/campaign represented by key.
+    // its stored state and resolving the account/room represented by key.
     connect(key: string, { code, redirectUri, verifier, roomId }: { code: string; redirectUri: string; verifier: string; roomId?: string }) {
         return this.store.exclusive(key, async entry => {
             const previous = await entry.read();
@@ -98,7 +98,7 @@ export class RoomConnection {
     private access(key: string, rejectedToken?: string) {
         return this.store.exclusive(key, async entry => {
             const current = await entry.read();
-            if (!current) throw new RoomConsentRequired('Connect the campaign first.');
+            if (!current) throw new RoomConsentRequired('Connect the room first.');
             if (!current.attempt && Date.now() < current.refreshAt && rejectedToken !== current.accessToken) return current;
 
             const attempt = current.attempt ?? crypto.randomUUID();
@@ -108,7 +108,7 @@ export class RoomConnection {
                     grant_type: 'refresh_token', refresh_token: current.refreshToken, refresh_id: attempt,
                 });
                 if (credentials.roomId !== current.roomId || credentials.scope !== current.scope) {
-                    throw new Error('The token exchange changed the campaign or its permissions.');
+                    throw new Error('The token exchange changed the room or its permissions.');
                 }
                 const next = { ...credentials, roomCode: current.roomCode };
                 await entry.write(next);
@@ -196,7 +196,7 @@ export class RoomConnection {
                 if (error instanceof HttpError) {
                     if (access && error.status === 403) {
                         await this.forget(key, access);
-                        throw new RoomConsentRequired('The campaign connection is no longer authorized.');
+                        throw new RoomConsentRequired('The room connection is no longer authorized.');
                     }
                     if (access && error.status === 401) rejectedToken = access.accessToken;
                     else if (error.status < 500 && error.status !== 429) throw error;

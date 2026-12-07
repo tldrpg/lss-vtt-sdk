@@ -15,9 +15,9 @@
             </nav>
         </header>
         <main class="table-demo">
-            <section class="card campaign" aria-labelledby="campaign-name">
+            <section class="card demo-room" aria-labelledby="room-name">
                 <div>
-                    <h2 id="campaign-name">Демо-кампания</h2>
+                    <h2 id="room-name">Демо-комната</h2>
                     <p id="master-room-status" role="status" data-testid="master-room-status"></p>
                 </div>
                 <button type="button" id="master-connect" class="primary" disabled>Подключить стол</button>
@@ -35,10 +35,10 @@
             <section id="master-party" class="card" aria-labelledby="party-title" hidden>
                 <div class="section-title">
                     <h2 id="party-title">Персонажи за столом</h2>
-                    <span id="master-group-stream" data-testid="master-group-stream" data-state="idle" role="status"></span>
+                    <span id="master-room-stream" data-testid="master-room-stream" data-state="idle" role="status"></span>
                 </div>
-                <p id="party-status" role="status">Получаем состав группы…</p>
-                <label for="master-target" class="sr-only">Персонаж группы</label>
+                <p id="party-status" role="status">Получаем состав комнаты…</p>
+                <label for="master-target" class="sr-only">Персонаж комнаты</label>
                 <select id="master-target" size="3" disabled hidden></select>
             </section>
             <section id="master-panel" class="card wide" aria-labelledby="master-actions-title" hidden>
@@ -84,14 +84,14 @@
             <footer id="master-tools" class="wide" hidden>
                 <details data-testid="master-sync-flow">
                     <summary>Как стол получает обновления</summary>
-                    <code>GET /character-api/v1/groups/{groupId}/events</code>
-                    <p>Стол открывает один поток SSE на группу. Событие <code>roster</code> обновляет состав,
+                    <code>GET /character-api/v1/rooms/{roomId}/events</code>
+                    <p>Стол открывает один поток SSE на комнату. Событие <code>roster</code> обновляет состав,
                         <code>character</code> приносит снимок, <code>command</code> — квитанцию,
                         а <code>roll</code> и <code>spell.cast</code> — готовые события игрока.
                         Стол передаёт обновления своим игрокам по собственному каналу.</p>
                     <p>Оставьте лист игрока открытым для команд, которые он исполняет.</p>
                 </details>
-                <a id="master-manage-group" target="_blank" rel="noopener noreferrer">Настройки группы</a>
+                <a id="master-manage-room" target="_blank" rel="noopener noreferrer">Настройки комнаты</a>
             </footer>
         </main>
         <script type="module" src="/src/main.ts"></script>

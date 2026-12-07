@@ -16,18 +16,33 @@ it('accepts only a callback for this tab and consumes its verifier before exchan
         setItem: (key: string, value: string) => values.set(key, value),
         removeItem: (key: string) => values.delete(key),
     });
-    await authorize('https://sheet.example', 'winter');
+    await authorize('https://sheet.example', 'demo');
+    expect(new URL(assign.mock.lastCall![0]).searchParams.get('room_name')).toBe('Демо-комната');
     expect(() => takeOAuthCallback(new URLSearchParams({ state: 'foreign-tab', code: 'code' }))).toThrow('этой вкладки');
     await authorize('https://sheet.example', 'winter', 'test-room');
     const query = new URL(assign.mock.lastCall![0]).searchParams;
-    expect(query.get('campaign_id')).toBe('winter');
+    expect(query.get('ext_room_id')).toBe('winter');
+    expect(query.has('campaign_id')).toBe(false);
     expect(query.get('room_id')).toBe('test-room');
     const params = new URLSearchParams({ state: query.get('state')!, code: 'code' });
     expect(takeOAuthCallback(params)).toEqual({
         code: 'code', roomId: 'test-room', redirectUri: 'https://table.example/demo/', verifier: expect.any(String),
     });
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/demo/?campaignId=winter');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/demo/?ext_room_id=winter');
     expect(() => takeOAuthCallback(params)).toThrow('этой вкладки');
+});
+
+it('does not exchange an OAuth callback from an attempt saved with the old campaign field', () => {
+    const removeItem = vi.fn();
+    vi.stubGlobal('sessionStorage', {
+        getItem: () => JSON.stringify({ state: 'stale', verifier: 'verifier', redirect: 'https://table.example/demo/', campaignId: 'winter' }),
+        removeItem,
+    });
+    vi.stubGlobal('location', { origin: 'https://table.example', pathname: '/demo/' });
+    vi.stubGlobal('history', { replaceState: vi.fn() });
+    const params = new URLSearchParams({ state: 'stale', code: 'code' });
+    expect(() => takeOAuthCallback(params)).toThrow('этой вкладки');
+    expect(removeItem).toHaveBeenCalledTimes(1);
 });
 
 it('decodes one receipt across UTF-8 chunks and ignores SSE heartbeats', async () => {
@@ -65,7 +80,7 @@ it('keeps the bearer on the configured API while following no redirects', async 
     vi.stubGlobal('fetch', network);
     await roomRequest('https://api.example', { accessToken: 'test-grant', roomId: 'group' }, '/characters', new AbortController().signal);
     const [url, init] = network.mock.calls[0];
-    expect(url.href).toBe('https://api.example/character-api/v1/groups/group/characters');
+    expect(url.href).toBe('https://api.example/character-api/v1/rooms/group/characters');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-grant');
     expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' });
 });
@@ -185,7 +200,7 @@ it('recovers a lost accepted spend by original GET after reload and room authori
     const room = 'campaign';
     const attempt = { roomId: room, characterId, requestId: 'spend-rune', firstSentAt: now };
     const firstGrant = { roomId: room, accessToken: 'initial-token' };
-    const roomKey = '/character-api/v1/groups/campaign/characters/mage/commands';
+    const roomKey = '/character-api/v1/rooms/campaign/characters/mage/commands';
     const values = new Map<string, string>();
     const storage = {
         getItem: (key: string) => values.get(key) ?? null,

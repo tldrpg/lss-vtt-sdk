@@ -19,7 +19,7 @@ type JournalEntry = { command: CharacterCommand; label: string; attempts: number
 
 const statusLabels = {
     connecting: 'Подключаем лист…',
-    waiting: 'Ожидаем выбора персонажа и вступления в группу.',
+    waiting: 'Ожидаем выбора персонажа и вступления в комнату.',
     ready: 'Лист подключён.',
     denied: 'Доступ отклонён. Повторно откройте лист, чтобы изменить решение.',
     unsupported: 'Нет ответа Character API v1. Проверьте адрес, вход и разрешённый origin.',
@@ -105,7 +105,7 @@ const resources = byId('resources');
 
 const entries = new Map<string, JournalEntry>();
 const params = new URLSearchParams(location.search);
-const groupCode = params.get('groupCode')?.trim() || null;
+const roomCode = (params.get('roomCode') ?? params.get('groupCode'))?.trim() || null;
 let groupConnected: boolean | undefined;
 let bridge: BridgeSheetSource | undefined;
 let sheet: CharacterSheetConnection | undefined;
@@ -410,17 +410,17 @@ function runHealthAction(type: 'health.damage' | 'health.heal') {
 }
 
 function renderGroupStatus() {
-    if (!groupCode) {
-        groupStatus.textContent = 'Укажите код в параметре groupCode для проверки iframe SDK.';
+    if (!roomCode) {
+        groupStatus.textContent = 'Укажите код в параметре roomCode для проверки iframe SDK.';
         return;
     }
     groupStatus.textContent = groupConnected
-        ? 'Персонаж в группе.'
+        ? 'Персонаж в комнате.'
         : 'Подтвердите приглашение в листе.';
 }
 
 function offerGroup() {
-    if (groupCode) bridge?.send({ type: 'lss:group-code', payload: { code: groupCode } });
+    if (roomCode) bridge?.send({ type: 'lss:group-code', payload: { code: roomCode } });
 }
 
 function createFrame(title: string) {
@@ -444,7 +444,7 @@ function openSheet() {
         iframe,
         allowedOrigins: [sheetUrl.origin],
         targetOrigin: sheetUrl.origin,
-        ...(groupCode && { characterApi: { sheetOrigin: sheetUrl.origin } }),
+        ...(roomCode && { characterApi: { sheetOrigin: sheetUrl.origin } }),
     });
     bridge.onEvent(event => {
         if (event.type === 'lss:manifest') {
@@ -460,7 +460,7 @@ function openSheet() {
         if (groupConnected === undefined) offerGroup();
     });
     sheet = bridge.character;
-    if (groupCode && !sheet) {
+    if (roomCode && !sheet) {
         status = 'unsupported';
         renderState();
     }
@@ -541,6 +541,6 @@ window.addEventListener('pageshow', (event) => {
     if (restoreSheet) openSheet();
 });
 
-connectionStatus.hidden = playerPanel.hidden = !groupCode;
+connectionStatus.hidden = playerPanel.hidden = !roomCode;
 renderGroupStatus();
 openSheet();

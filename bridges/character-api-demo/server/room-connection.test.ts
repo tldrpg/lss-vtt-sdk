@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RoomConnection, type RoomCredentials, type RoomStore, type RoomStoreEntry } from './room-connection';
 
 const group = '000000000000000000000001';
-const roomPrefix = '/character-api/v1/groups/' + group;
+const roomPrefix = '/character-api/v1/rooms/' + group;
 const accountCampaign = 'account/campaign';
 const api = 'https://api.example';
 const clientId = 'character-api-table';

@@ -28,7 +28,7 @@ export function createMasterDemo(sheetOrigin: string) {
     const apiOrigin = new URL(import.meta.env.VITE_API_URL || (local ? 'http://localhost:3000' : 'https://api.longstoryshort.app')).origin;
     const connect = byId<HTMLButtonElement>('master-connect');
     const status = byId('master-room-status');
-    const streamStatus = byId('master-group-stream');
+    const streamStatus = byId('master-room-stream');
     const target = byId<HTMLSelectElement>('master-target');
     const kind = byId<HTMLSelectElement>('master-kind');
     const items = byId<HTMLSelectElement>('master-items');
@@ -67,22 +67,23 @@ export function createMasterDemo(sheetOrigin: string) {
     const activityPanel = byId('master-activity');
     const commandsPanel = byId('master-commands');
     const clearHistory = byId<HTMLButtonElement>('master-clear-history');
-    const groupTools = byId('master-tools');
+    const roomTools = byId('master-tools');
     const copyStatus = byId('copy-code-status');
     byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
-    const campaignId = () => new URLSearchParams(location.search).get('campaignId') || 'demo';
-    const bindingKey = () => 'lss:character-api-demo:group:' + apiOrigin + ':' + campaignId();
-    const savedGroup = () => browser.binding(bindingKey());
+    const extRoomId = () => new URLSearchParams(location.search).get('ext_room_id') || 'demo';
+    // Keep the existing storage key so masters retain their bindings and tokens.
+    const bindingKey = () => 'lss:character-api-demo:group:' + apiOrigin + ':' + extRoomId();
+    const savedRoom = () => browser.binding(bindingKey());
 
     function renderBinding(binding?: { roomCode: string }) {
-        const campaign = campaignId();
-        byId('campaign-name').textContent = campaign === 'demo' ? 'Демо-кампания' : campaign;
-        invite.hidden = groupTools.hidden = !binding;
+        const externalId = extRoomId();
+        byId('room-name').textContent = externalId === 'demo' ? 'Демо-комната' : externalId;
+        invite.hidden = roomTools.hidden = !binding;
         roomCode.textContent = binding?.roomCode ?? '';
         copyStatus.textContent = '';
-        const manage = byId<HTMLAnchorElement>('master-manage-group');
+        const manage = byId<HTMLAnchorElement>('master-manage-room');
         if (binding) {
-            const url = new URL('/iframe/group/', sheetOrigin);
+            const url = new URL('/iframe/room/', sheetOrigin);
             url.searchParams.set('code', binding.roomCode);
             manage.href = url.href;
         } else {
@@ -118,7 +119,7 @@ export function createMasterDemo(sheetOrigin: string) {
         roster = members;
         target.hidden = actionsPanel.hidden = members.length === 0;
         partyStatus.hidden = members.length > 0;
-        partyStatus.textContent = 'В группе пока нет персонажей.';
+        partyStatus.textContent = 'В комнате пока нет персонажей.';
         memberSelection.render(target, members.map(member => new Option(member.name, member.characterId)), 'Выберите персонажа');
         for (const id of characters.keys()) {
             if (!members.some(member => member.characterId === id)) characters.delete(id);
@@ -160,7 +161,7 @@ export function createMasterDemo(sheetOrigin: string) {
         streamStatus.textContent = {
             idle: 'Поток не открыт',
             connecting: 'Подключаем поток…',
-            live: 'Групповой поток активен',
+            live: 'Поток комнаты активен',
             reconnecting: 'Восстанавливаем поток…',
         }[state];
     }
@@ -183,9 +184,9 @@ export function createMasterDemo(sheetOrigin: string) {
             entries.clear();
             activity.reset();
             renderLog();
-            renderBinding(savedGroup());
+            renderBinding(savedRoom());
             connect.hidden = false;
-            status.textContent = 'Доступ к группе завершён. Подключите стол заново.';
+            status.textContent = 'Доступ к комнате завершён. Подключите стол заново.';
         } else {
             status.textContent = error instanceof Error ? error.message : String(error);
         }
@@ -299,12 +300,12 @@ export function createMasterDemo(sheetOrigin: string) {
                 onLive() {
                     if (signal.aborted) return;
                     setStreamState('live');
-                    status.textContent = 'Кампания подключена.';
+                    status.textContent = 'Комната подключена.';
                 },
                 onReconnect() {
                     if (signal.aborted) return;
                     setStreamState('reconnecting');
-                    status.textContent = 'Восстанавливаем связь с группой…';
+                    status.textContent = 'Восстанавливаем связь с комнатой…';
                 },
                 reconcile: async () => reconcilePending(),
             });
@@ -319,7 +320,7 @@ export function createMasterDemo(sheetOrigin: string) {
         const { signal } = session;
         const params = new URLSearchParams(location.search);
         access = undefined;
-        let binding = savedGroup();
+        let binding = savedRoom();
         let grant: RoomBinding | undefined;
         connect.hidden = false;
         if (params.has('code') || params.has('error')) {
@@ -332,7 +333,7 @@ export function createMasterDemo(sheetOrigin: string) {
                 binding = grant;
             } catch (error) {
                 if (!signal.aborted) {
-                    renderBinding(savedGroup());
+                    renderBinding(savedRoom());
                     connect.disabled = false;
                     failed(error, signal);
                 }
@@ -361,17 +362,17 @@ export function createMasterDemo(sheetOrigin: string) {
         if (access) {
             renderLog();
             party.hidden = false;
-            partyStatus.textContent = 'Получаем состав группы…';
-            status.textContent = 'Подключаем стол к группе…';
+            partyStatus.textContent = 'Получаем состав комнаты…';
+            status.textContent = 'Подключаем стол к комнате…';
             setStreamState('connecting');
             refreshRetryControls();
             void watch(bindingKey(), signal);
         } else if (binding) {
             party.hidden = false;
-            partyStatus.textContent = 'Нажмите «Подключить стол», чтобы увидеть персонажей этой группы.';
-            status.textContent = 'Группа кампании сохранена.';
+            partyStatus.textContent = 'Нажмите «Подключить стол», чтобы увидеть персонажей этой комнаты.';
+            status.textContent = 'Подключение комнаты сохранено.';
         } else {
-            status.textContent = 'При первом подключении LSS создаст для кампании группу. Игроки войдут в неё по коду из своих листов.';
+            status.textContent = 'При первом подключении LSS создаст связанную комнату. Игроки войдут в неё по коду из своих листов.';
         }
     }
 
@@ -391,7 +392,7 @@ export function createMasterDemo(sheetOrigin: string) {
     connect.addEventListener('click', async () => {
         connect.disabled = true;
         try {
-            await authorize(sheetOrigin, campaignId(), access?.roomId ?? savedGroup()?.roomId);
+            await authorize(sheetOrigin, extRoomId(), access?.roomId ?? savedRoom()?.roomId);
         } catch (error) {
             connect.disabled = false;
             status.textContent = String(error);

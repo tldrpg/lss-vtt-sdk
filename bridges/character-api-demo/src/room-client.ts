@@ -5,17 +5,17 @@ function base64url(bytes: Uint8Array) {
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function authorize(sheetOrigin: string, campaignId: string, roomId?: string) {
+export async function authorize(sheetOrigin: string, extRoomId: string, roomId?: string) {
     const state = crypto.randomUUID();
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     const redirect = location.origin + location.pathname;
-    sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, redirect, campaignId, roomId }));
+    sessionStorage.setItem(pendingKey, JSON.stringify({ state, verifier, redirect, extRoomId, roomId }));
     const url = new URL('/oauth/authorize/', sheetOrigin);
     url.search = new URLSearchParams({
         response_type: 'code', client_id: demoClientId, scope: 'room:read room:command', redirect_uri: redirect,
-        state, code_challenge: challenge, code_challenge_method: 'S256', campaign_id: campaignId,
-        ...(campaignId === 'demo' && { campaign_name: 'Демо-кампания' }),
+        state, code_challenge: challenge, code_challenge_method: 'S256', ext_room_id: extRoomId,
+        ...(extRoomId === 'demo' && { room_name: 'Демо-комната' }),
     }).toString();
     if (roomId) url.searchParams.set('room_id', roomId);
     location.assign(url.href);
@@ -27,13 +27,14 @@ export function takeOAuthCallback(params: URLSearchParams) {
     const stored = sessionStorage.getItem(pendingKey);
     sessionStorage.removeItem(pendingKey);
     const pending = stored && JSON.parse(stored);
-    const matches = typeof pending?.campaignId === 'string' && pending.state && pending.state === params.get('state')
+    const extRoomId = pending?.extRoomId;
+    const matches = typeof extRoomId === 'string' && pending.state && pending.state === params.get('state')
         && pending.redirect === location.origin + location.pathname;
-    const search = matches ? '?' + new URLSearchParams({ campaignId: pending.campaignId }) : '';
+    const search = matches ? '?' + new URLSearchParams({ ext_room_id: extRoomId }) : '';
     history.replaceState(null, '', location.pathname + search);
     if (!matches) throw new Error('Ответ входа не соответствует запросу этой вкладки. Подключите стол заново.');
     const code = params.get('code');
-    if (params.get('error') || !code) throw new Error('Доступ к группе не предоставлен.');
+    if (params.get('error') || !code) throw new Error('Доступ к комнате не предоставлен.');
     return { code, verifier: String(pending.verifier), redirectUri: String(pending.redirect), roomId: pending.roomId as string | undefined };
 }
 
@@ -50,7 +51,7 @@ export class HttpError extends Error {
 
 export async function roomRequest(origin: string, access: Access, suffix: string, signal: AbortSignal,
     { allowNotFound = false, ...init }: RequestInit & { allowNotFound?: boolean } = {}) {
-    const path = '/character-api/v1/groups/' + encodeURIComponent(access.roomId) + suffix;
+    const path = '/character-api/v1/rooms/' + encodeURIComponent(access.roomId) + suffix;
     const headers = new Headers(init.headers);
     headers.set('Authorization', 'Bearer ' + access.accessToken);
     const response = await fetch(new URL(path, origin), { ...init, headers, credentials: 'omit', redirect: 'error', signal });

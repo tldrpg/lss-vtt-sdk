@@ -26,7 +26,7 @@ export function createRoomCommands(origin: string, storage: Pick<Storage, 'getIt
     }
 
     function path(access: Access, entry: CommandIdentity) {
-        if (access.roomId !== entry.roomId) throw new Error('Команда относится к другой группе.');
+        if (access.roomId !== entry.roomId) throw new Error('Команда относится к другой комнате.');
         return '/characters/' + encodeURIComponent(entry.characterId) + '/commands';
     }
 

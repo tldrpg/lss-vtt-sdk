@@ -65,7 +65,7 @@ details { margin-top: 0.65rem; border-top: 1px solid var(--line); padding-top: 0
 summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.85rem; }
 pre { overflow: auto; max-height: 18rem; font-size: 0.75rem; background: #eef2f4; padding: 0.65rem; border-radius: 0.4rem; }
 
-.section-title, .campaign, .invite-code {
+.section-title, .demo-room, .invite-code {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -87,17 +87,17 @@ pre { overflow: auto; max-height: 18rem; font-size: 0.75rem; background: #eef2f4
     border-radius: 0.85rem;
     background: var(--surface);
 }
-.wide, .campaign { grid-column: 1 / -1; }
-.campaign { border-inline-start: 4px solid var(--accent); }
-.campaign > div { min-width: 0; }
-#campaign-name { font-size: 1.3rem; overflow-wrap: anywhere; }
+.wide, .demo-room { grid-column: 1 / -1; }
+.demo-room { border-inline-start: 4px solid var(--accent); }
+.demo-room > div { min-width: 0; }
+#room-name { font-size: 1.3rem; overflow-wrap: anywhere; }
 #master-room-status, #party-status { margin-top: 0.45rem; color: var(--muted); }
 .invite-code { justify-content: start; margin: 0.7rem 0; }
 #master-room-code { font: 700 1.65rem ui-monospace, monospace; letter-spacing: 0.08em; user-select: all; }
 #copy-code-status { color: var(--muted); font-size: 0.87rem; }
 #player-sheets { display: inline-block; margin-top: 0.65rem; }
-#master-group-stream { color: var(--muted); font-size: 0.8rem; }
-#master-group-stream[data-state='live'] { color: var(--accent); }
+#master-room-stream { color: var(--muted); font-size: 0.8rem; }
+#master-room-stream[data-state='live'] { color: var(--accent); }
 .sr-only {
     position: absolute;
     width: 1px;
