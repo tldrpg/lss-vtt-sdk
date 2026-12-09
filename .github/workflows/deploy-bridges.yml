@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -63,9 +64,29 @@ jobs:
           cp -r bridges/character-api-demo/dist/. _site/dnd/character-api-demo/
           echo "bridge.longstoryshort.app" > _site/CNAME
 
-      - uses: actions/upload-pages-artifact@v3
+      - id: upload
+        uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+      - name: Wait for Pages artifact metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$PAGES_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          for attempt in {1..10}; do
+            if artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq ".artifacts[] | select(.id == $PAGES_ARTIFACT_ID and .expired == false) | .id") \
+              && [[ "$artifact" == "$PAGES_ARTIFACT_ID" ]]; then
+              exit 0
+            fi
+            if (( attempt < 10 )); then sleep 3; fi
+          done
+          echo "::error::The uploaded Pages artifact is not visible in the Actions API."
+          exit 1
 
       - id: deploy
         uses: actions/deploy-pages@v4
