@@ -254,3 +254,16 @@ it('never sends a retained request ID once its 24-hour retry window has ended', 
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
 });
+
+it('opts into dice execution on the existing room stream and reads the server decision', async () => {
+    const response = 'event: roll.executor\ndata: {"enabled":true}\n\nevent: roll.request\ndata: {"requestId":"roll-1"}\n\n';
+    const request = vi.fn(async (_url: URL) => new Response(response));
+    vi.stubGlobal('fetch', request);
+    const receive = vi.fn();
+    const signal = new AbortController().signal;
+    await watchRoomEvents('https://api.example', { accessToken: 'grant', roomId: 'room' },
+        signal, receive, () => {}, 'executor-1');
+    expect(request.mock.calls.map(([url]) => url.href))
+        .toEqual(['https://api.example/character-api/v1/rooms/room/events?rollExecutor=executor-1']);
+    expect(receive.mock.calls).toEqual([['roll.executor', { enabled: true }], ['roll.request', { requestId: 'roll-1' }]]);
+});

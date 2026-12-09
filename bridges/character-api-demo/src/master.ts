@@ -77,9 +77,8 @@ export function createMasterDemo(sheetOrigin: string) {
     sessionStorage.setItem(executorKey, executorId);
     const respondToDice = createDemoDiceExecutor(randomD20, sessionStorage);
     const openDiceRequests = new Map<string, ExternalDieRequest>();
-    let diceRenewal: number | undefined;
+    let streamSession: AbortController | undefined;
     let diceLive = false;
-    let changingDice: Promise<void> = Promise.resolve();
     const ownRolls = new Set<string>();
 
     byId<HTMLAnchorElement>('player-sheets').href = new URL('/characters/list/', sheetOrigin).href;
@@ -181,7 +180,8 @@ export function createMasterDemo(sheetOrigin: string) {
 
     function stop() {
         session?.abort();
-        window.clearInterval(diceRenewal);
+        streamSession?.abort();
+        streamSession = undefined;
         diceLive = false;
         diceToggle.checked = false;
         diceToggle.disabled = true;
@@ -306,30 +306,22 @@ export function createMasterDemo(sheetOrigin: string) {
         }
     }
 
-    async function publishDiceCapability(signal: AbortSignal, enabled: boolean) {
-        await connection.withAccess(bindingKey(), signal, credentials => roomRequest(apiOrigin, credentials, '/dice-executor', signal, {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ executorId, enabled }),
-        }));
-        if (!signal.aborted) diceStatus.textContent = enabled ? 'Демо отвечает на запросы бросков.' : '';
-    }
-
-    function renewDice(signal: AbortSignal, enabled: boolean) {
-        changingDice = changingDice.catch(() => {}).then(async () => {
-            if (signal.aborted || (enabled && (!diceToggle.checked || !diceLive))) return;
-            try {
-                await publishDiceCapability(signal, enabled);
-            } catch (error) {
-                if (signal.aborted) return;
-                diceStatus.textContent = error instanceof HttpError && error.status === 409
-                    ? 'В комнате уже есть другой исполнитель кубиков.' : 'Не удалось обновить готовность кубиков.';
-                if (error instanceof HttpError && error.status === 409) diceToggle.checked = false;
-            }
-        });
+    function followRoom() {
+        if (!session || !access) return;
+        streamSession?.abort();
+        streamSession = new AbortController();
+        diceLive = false;
+        diceToggle.disabled = true;
+        setStreamState('connecting');
+        void watch(bindingKey(), AbortSignal.any([session.signal, streamSession.signal]), diceToggle.checked);
     }
 
     function answerDice(request: ExternalDieRequest, signal: AbortSignal) {
         if (!diceLive || !diceToggle.checked || signal.aborted) return;
+        if (request.expiresAt && Date.parse(request.expiresAt) <= Date.now()) {
+            openDiceRequests.delete(request.requestId);
+            return;
+        }
         openDiceRequests.set(request.requestId, request);
         void respondToDice(request, async (characterId, requestId, action) => {
             const response = await connection.withAccess(bindingKey(), signal, credentials => roomRequest(apiOrigin, credentials,
@@ -342,19 +334,28 @@ export function createMasterDemo(sheetOrigin: string) {
             if (error instanceof HttpError && [400, 404, 409].includes(error.status)) {
                 openDiceRequests.delete(request.requestId);
             }
-            diceStatus.textContent = 'Ответ не подтверждён. Демо не перебрасывает кость при повторе.';
+            diceStatus.textContent = 'Ответ не подтверждён. Демо не перебрасывает кости при повторе.';
         });
     }
 
-    async function watch(key: string, signal: AbortSignal) {
+    async function watch(key: string, signal: AbortSignal, executeRolls: boolean) {
         try {
             await connection.watch(key, {
-                signal, diceExecutor: executorId,
+                signal, ...(executeRolls && { rollExecutor: executorId }),
                 receive(event, value) {
                     if (signal.aborted) return;
                     if (event === 'roster') renderRoster((value as { characters: Member[] }).characters);
                     if (event === 'character') void receiveCharacter(value as Character, signal);
                     if (event === 'command') receiveReceipt(value as Receipt);
+                    if (event === 'roll.executor') {
+                        diceLive = (value as { enabled: boolean }).enabled === true;
+                        if (!diceLive) {
+                            diceToggle.checked = false;
+                            followRoom();
+                        }
+                        diceStatus.textContent = diceLive ? 'Демо отвечает на запросы бросков.'
+                            : 'В комнате уже есть другой исполнитель бросков.';
+                    }
                     if (event === 'roll.request') answerDice(value as ExternalDieRequest, signal);
                     if ((event === 'roll' || event === 'spell.cast')
                         && !ownRolls.has((value as { id: string }).id)
@@ -364,9 +365,7 @@ export function createMasterDemo(sheetOrigin: string) {
                 onLive() {
                     if (signal.aborted) return;
                     setStreamState('live');
-                    diceLive = true;
                     diceToggle.disabled = false;
-                    if (diceToggle.checked) renewDice(signal, true);
                     status.textContent = 'Комната подключена.';
                 },
                 onReconnect() {
@@ -438,12 +437,7 @@ export function createMasterDemo(sheetOrigin: string) {
             status.textContent = 'Подключаем стол к комнате…';
             setStreamState('connecting');
             refreshRetryControls();
-            diceRenewal = window.setInterval(() => {
-                if (!diceToggle.checked) return;
-                renewDice(signal, true);
-                for (const request of openDiceRequests.values()) answerDice(request, signal);
-            }, 15_000);
-            void watch(bindingKey(), signal);
+            followRoom();
         } else if (binding) {
             party.hidden = false;
             partyStatus.textContent = 'Нажмите «Подключить стол», чтобы увидеть персонажей этой комнаты.';
@@ -475,7 +469,11 @@ export function createMasterDemo(sheetOrigin: string) {
             status.textContent = String(error);
         }
     });
-    diceToggle.addEventListener('change', () => { if (session) renewDice(session.signal, diceToggle.checked); });
+    diceToggle.addEventListener('change', () => {
+        diceStatus.textContent = '';
+        if (!diceToggle.checked) openDiceRequests.clear();
+        followRoom();
+    });
     target.addEventListener('change', () => {
         memberSelection.choose(target.value);
         actionSelection.reset();
