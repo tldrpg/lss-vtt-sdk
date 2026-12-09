@@ -19,6 +19,7 @@ export class RoomConsentRequired extends Error {}
 
 type Request = { signal: AbortSignal; command?: { requestId: string; action: object } };
 type Watch = {
+    diceExecutor?: string;
     signal: AbortSignal;
     onLive?(): void;
     onReconnect?(): void;
@@ -162,7 +163,7 @@ export class RoomConnection {
                 )).catch(error => {
                     if (!signal.aborted) { failure = error; cycle.abort(); }
                 }).finally(() => { reconcile = undefined; });
-            });
+            }, handlers.diceExecutor);
         } catch (error) {
             if (!signal.aborted) throw error;
         } finally {

@@ -86,7 +86,7 @@ export async function readEvents(stream: ReadableStream<Uint8Array>, receive: (e
                 buffer = buffer.slice(match.index + match[0].length);
                 const name = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
                 if (name === 'heartbeat') { onFrame?.(); continue; }
-                if (!name || !['character', 'roster', 'command', 'roll', 'spell.cast'].includes(name)) continue;
+                if (!name || !['character', 'roster', 'command', 'roll', 'spell.cast', 'roll.request'].includes(name)) continue;
                 const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
                 if (data) {
                     receive(name, JSON.parse(data));
@@ -102,7 +102,7 @@ export async function readEvents(stream: ReadableStream<Uint8Array>, receive: (e
 }
 
 export async function watchRoomEvents(origin: string, access: Access, signal: AbortSignal,
-    receive: (event: string, data: unknown) => void, reconcile: (firstFrame: boolean) => void) {
+    receive: (event: string, data: unknown) => void, reconcile: (firstFrame: boolean) => void, diceExecutor?: string) {
     const stream = new AbortController();
     const stop = () => stream.abort();
     signal.addEventListener('abort', stop, { once: true });
@@ -115,7 +115,8 @@ export async function watchRoomEvents(origin: string, access: Access, signal: Ab
     expectFrame();
     try {
         if (signal.aborted) return;
-        const response = await roomRequest(origin, access, '/events', stream.signal, { headers: { Accept: 'text/event-stream' } });
+        const suffix = diceExecutor ? '/events?diceExecutor=' + encodeURIComponent(diceExecutor) : '/events';
+        const response = await roomRequest(origin, access, suffix, stream.signal, { headers: { Accept: 'text/event-stream' } });
         if (!response.body) throw new Error('Поток событий недоступен.');
         let nextCheck: number | undefined;
         await readEvents(response.body, (event, data) => {
@@ -136,7 +137,7 @@ export async function watchRoomEvents(origin: string, access: Access, signal: Ab
     }
 }
 
-export type Receipt = { requestId: string; characterId: string; phase: string; chronicle?: 'pending' | 'unknown' };
+export type Receipt = { rollId?: string; requestId: string; characterId: string; phase: string; chronicle?: 'pending' | 'unknown' };
 
 export const awaitingReceipt = (receipt?: Receipt) => !receipt || ['queued', 'claimed', 'unknown'].includes(receipt.phase)
     || (receipt.phase === 'saved' && receipt.chronicle === 'pending');
